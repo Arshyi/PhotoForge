@@ -4,6 +4,8 @@ Status: published 2026-12-22 as the unsigned pre-release `v0.15.2`, from candida
 `release-0.15.2-hardening` was merged into `main` as `219aabf` (PR #12). It was published at the
 owner's decision with the acceptance gaps below still open; the sections that follow are the
 record as it was written during development. The published 0.15.1 artifacts remain unchanged.
+The published files were tested in Windows Sandbox the same day, which closed several of those
+gaps: see *Sandbox test of the published files* below.
 [Release notes](release-notes-0-15-2.md); hashes in [SHA256SUMS.txt](../SHA256SUMS.txt).
 
 ## Build storage
@@ -362,6 +364,36 @@ in documentation) and every native feature check.
 Still required for this candidate: MSI install under UAC and its scaling checks, the NSIS
 Install/Verify/Uninstall stages in a pristine account, and the remaining native feature checks
 listed above.
+
+## Sandbox test of the published files, 2026-12-22
+
+The NSIS setup, MSI and portable ZIP of `v0.15.2` (SHA-256 equal to `SHA256SUMS.txt`, checked
+inside the sandbox) in Windows Sandbox: Windows 11 Enterprise build 26100, WebView2
+159.0.4402.72, a clean account. Driven by scripts, with no screen capture of the host.
+
+| Check | Result |
+| --- | --- |
+| `nsis_lifecycle.ps1` Preflight, Install, Uninstall, as a non-administrator (`runas /trustlevel`) | pass, installed files as expected |
+| NSIS default install (`/S`), launch from the Start menu, close, uninstall | pass; only `%LOCALAPPDATA%\PhotoForge\diagnostics` remains |
+| NSIS 0.15.2 run over an installed 0.15.1 | one entry, now 0.15.2; executable equals the 0.15.2 NSIS payload; launches and uninstalls |
+| `msi_lifecycle.ps1` install, launch from the Desktop shortcut, close, uninstall (elevated) | pass; program folder and shortcut removed |
+| MSI 0.15.2 run over MSI 0.15.1 | refused at `LaunchConditions` (exit 1603); 0.15.1 unchanged and still removable |
+| Portable ZIP: extract, launch, close | pass |
+| Portable executable, real mouse: drag the bottom layer above the top one, then one Undo | reordered, then restored |
+| Choose another picture over unsaved work | the discard question appeared; *Keep working* kept the layers |
+| F5, after Ctrl+Shift+N showed that keys were reaching the page | layers kept |
+| Layers panel wording | says painting a layer's pixels is not available yet |
+
+Observed: `msiexec` spent about two minutes checking the unsigned package before installing,
+longer than the harness's 60-second wait, so its *Verify* stage completed that step. The 0.15.1
+MSI installed into the per-user folder left by an earlier NSIS install, the directory-reuse
+caveat recorded for 0.15.1.
+
+Still not covered: the installers' wizard pages and the UAC consent prompt (installs were silent
+and already elevated), SmartScreen (the files carried no downloaded-from-the-web mark), feature
+checks on the installed copies (run on the portable executable), Windows scaling, a second
+monitor, PSD / EXR / SVG / TIFF through the native dialogs, brush and lasso, workflows and batch,
+and opening exports in third-party editors.
 
 ## Groundwork branches (0.16 and DNG), 2026-10-15 (since pushed, still unmerged)
 
