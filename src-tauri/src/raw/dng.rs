@@ -56,7 +56,7 @@ const TAG_COLOR_MATRIX_1: u16 = 50721;
 const TAG_COLOR_MATRIX_2: u16 = 50722;
 const TAG_AS_SHOT_NEUTRAL: u16 = 50728;
 const TAG_ACTIVE_AREA: u16 = 50829;
-const TAG_MASKED_AREAS: u16 = 50741;
+const TAG_MASKED_AREAS: u16 = 50830;
 
 const PHOTOMETRIC_CFA: u32 = 32803;
 const PHOTOMETRIC_LINEAR_RAW: u32 = 34892;
@@ -165,10 +165,10 @@ pub struct SensorImage {
     /// declares one; otherwise the level measured on its masked photosites when it has any,
     /// otherwise zero.
     pub black_level: [f32; 4],
-    /// The mean of the file's masked (optically black) photosites at each CFA position, when it
-    /// declares masked areas that cover every position. Recorded whether or not the file also
-    /// declares a black level, which stays authoritative; a large disagreement between the two
-    /// is something a person may want to know about.
+    /// The mean of the file's masked (optically black) photosites at each CFA position, when the
+    /// file declares no `BlackLevel` and its masked areas cover every position; `black_level`
+    /// then holds the same values. `None` otherwise: a declared level is authoritative, and
+    /// nothing compares the two.
     pub masked_black_level: Option<[f32; 4]>,
     pub white_level: f32,
     pub bits_per_sample: u8,
@@ -588,10 +588,10 @@ fn decode_inner(data: &[u8], window: Option<Rect>) -> Result<SensorImage, RawErr
         .f64(TAG_WHITE_LEVEL)
         .map(|value| value as f32)
         .unwrap_or_else(|| ((1u32 << bits_per_sample) - 1) as f32);
-    let mut black_level = read_black_level(raw);
-    // The photosites behind the mask say what black is on this sensor. The declared level is
-    // authoritative and is never replaced; the measurement is used only when there is none.
-    let masked_black_level = if linear {
+    // The photosites behind the mask say what black is on this sensor. A declared level is
+    // authoritative, so they are read only when the file declares none: measuring them can mean
+    // decoding strips or tiles well outside a window.
+    let masked_black_level = if linear || raw.f64_vec(TAG_BLACK_LEVEL).is_some() {
         None
     } else {
         measure_masked_black_level(
@@ -603,11 +603,7 @@ fn decode_inner(data: &[u8], window: Option<Rect>) -> Result<SensorImage, RawErr
             white_level,
         )
     };
-    if raw.f64_vec(TAG_BLACK_LEVEL).is_none() {
-        if let Some(measured) = masked_black_level {
-            black_level = measured;
-        }
-    }
+    let black_level = masked_black_level.unwrap_or_else(|| read_black_level(raw));
     let active_area = read_active_area(raw, width, height);
     let default_crop = read_default_crop(raw);
 
@@ -728,11 +724,15 @@ const MAX_MASKED_AREAS: usize = 16;
 ///
 /// `MaskedAreas` is a list of `(top, left, bottom, right)`, like `ActiveArea`. An area that is
 /// empty, inverted or off the sensor is dropped rather than believed, and so is a trailing
-/// partial entry.
+/// partial entry. So is one that overlaps a declared `ActiveArea`: those are by definition the
+/// photosites that are not masked, and measuring them would call picture black.
 fn read_masked_areas(ifd: &Ifd, width: u32, height: u32) -> Vec<Rect> {
     let Some(values) = ifd.u32_vec(TAG_MASKED_AREAS) else {
         return Vec::new();
     };
+    let active = ifd
+        .get(TAG_ACTIVE_AREA)
+        .map(|_| read_active_area(ifd, width, height));
     values
         .chunks_exact(4)
         .take(MAX_MASKED_AREAS)
@@ -743,6 +743,14 @@ fn read_masked_areas(ifd: &Ifd, width: u32, height: u32) -> Vec<Rect> {
                 y: top,
                 width: right - left,
                 height: bottom - top,
+            })
+        })
+        .filter(|area| {
+            active.is_none_or(|(x, y, width, height)| {
+                area.right() <= u64::from(x)
+                    || u64::from(area.x) >= u64::from(x) + u64::from(width)
+                    || area.bottom() <= u64::from(y)
+                    || u64::from(area.y) >= u64::from(y) + u64::from(height)
             })
         })
         .collect()
@@ -2373,11 +2381,8 @@ mod tests {
             .build();
         let sensor = decode(&data).unwrap();
         assert_eq!(sensor.black_level, [64.0; 4]);
-        // Still recorded, so a disagreement can be shown.
-        assert_eq!(
-            sensor.masked_black_level,
-            Some([100.0, 110.0, 120.0, 130.0])
-        );
+        // Not even measured: nothing would use it.
+        assert_eq!(sensor.masked_black_level, None);
     }
 
     /// A region and the whole sensor must develop alike, so the window measures what the whole
@@ -2468,6 +2473,51 @@ mod tests {
         let sensor = decode(&data).unwrap();
         assert_eq!(sensor.masked_black_level, None);
         assert_eq!(sensor.black_level, [0.0; 4]);
+    }
+
+    /// The tag numbers are written out here rather than taken from the constants: the file
+    /// builder and the reader share those, so a wrong one passes every other test.
+    /// `MaskedAreas` is 50830; 50741 is `MakerNoteSafety`.
+    #[test]
+    fn masked_areas_are_read_from_the_dng_specifications_tag() {
+        let build = |tag: u16| {
+            DngBuilder::new(8, 8, masked_sensor(2))
+                .without_black_level()
+                .entry(tag, 4, masked_areas(&[(0, 0, 2, 8)]))
+                .build()
+        };
+        assert_eq!(
+            decode(&build(50830)).unwrap().black_level,
+            [100.0, 110.0, 120.0, 130.0]
+        );
+        assert_eq!(decode(&build(50741)).unwrap().masked_black_level, None);
+    }
+
+    /// `ActiveArea` is the photosites that are not masked. A "masked" area that overlaps a
+    /// declared one contradicts the file, and measuring it would call picture black.
+    #[test]
+    fn a_masked_area_that_overlaps_the_active_area_is_not_believed() {
+        let build = |areas: &[(u32, u32, u32, u32)]| {
+            let mut active = Vec::new();
+            for value in [2u32, 0, 8, 8] {
+                active.extend_from_slice(&value.to_le_bytes());
+            }
+            DngBuilder::new(8, 8, masked_sensor(2))
+                .without_black_level()
+                .entry(50829, 4, active)
+                .entry(50830, 4, masked_areas(areas))
+                .build()
+        };
+        let beside = decode(&build(&[(0, 0, 2, 8)])).unwrap();
+        assert_eq!(beside.black_level, [100.0, 110.0, 120.0, 130.0]);
+
+        let over = decode(&build(&[(0, 0, 3, 8)])).unwrap();
+        assert_eq!(over.masked_black_level, None);
+        assert_eq!(over.black_level, [0.0; 4]);
+
+        // Only the offending area is dropped.
+        let mixed = decode(&build(&[(4, 0, 8, 8), (0, 0, 2, 8)])).unwrap();
+        assert_eq!(mixed.black_level, [100.0, 110.0, 120.0, 130.0]);
     }
 
     #[test]
