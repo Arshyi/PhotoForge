@@ -266,7 +266,10 @@ startup PhotoForge offers the newest readable snapshot, under the document name
 in its sidecar; an older one is offered on a later start once the newer ones are
 gone. Recovered work remains
 unsaved until the user saves it, while saving a project, accepting a recovery,
-or explicitly discarding it removes the applicable recovery data. The user's
+or explicitly discarding it removes the applicable recovery data. Each file name
+also says which document of its session it holds, so removing one removes the
+earlier snapshots of that document with it, and no other document's. After a
+*Recover* that fails, *Discard* removes only the file that would not open. The user's
 project file is never overwritten by recovery and nothing is uploaded.
 
 ## What 0.14.0 adds

@@ -169,14 +169,16 @@ export function writeRecoverySnapshot(
   operations: EditOperation[],
   projectPath: string | null,
   documentName: string,
-  savedAt: string
+  savedAt: string,
+  documentId: number
 ): Promise<RecoveryRecord> {
   return invoke<RecoveryRecord>('write_recovery_snapshot', {
     document,
     operations,
     projectPath,
     documentName,
-    savedAt
+    savedAt,
+    documentId
   });
 }
 
@@ -188,8 +190,12 @@ export function restoreRecoverySnapshot(path: string, requestId: number): Promis
   return invoke<ProjectLoadResult>('restore_recovery_snapshot', { path, requestId });
 }
 
-export function discardRecoverySnapshot(path: string | null): Promise<number> {
-  return invoke<number>('discard_recovery_snapshot', { path });
+/**
+ * Removes a snapshot and the earlier ones of the same document. `keepEarlier` removes only
+ * the one named, for a snapshot that could not be read.
+ */
+export function discardRecoverySnapshot(path: string | null, keepEarlier = false): Promise<number> {
+  return invoke<number>('discard_recovery_snapshot', keepEarlier ? { path, keepEarlier } : { path });
 }
 
 export function planLayerWorkflowSteps(

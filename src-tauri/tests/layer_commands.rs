@@ -2145,7 +2145,8 @@ fn a_recovery_snapshot_is_written_listed_restored_and_discarded() {
             "operations": [],
             "projectPath": null,
             "documentName": "Untitled",
-            "savedAt": "2026-01-01T00:00:00Z"
+            "savedAt": "2026-01-01T00:00:00Z",
+            "documentId": 21
         }),
     );
     let snapshot_path = record["snapshotPath"].as_str().unwrap().to_string();
