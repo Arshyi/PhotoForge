@@ -51,8 +51,19 @@
   export let ontargetchange: (target: EditTarget) => void;
   export let onadjustmenttargetchange: (target: AdjustmentTarget) => void;
 
+  /** Pointer travel, in CSS pixels, before a press on a row is a drag rather than a click. */
+  const dragThreshold = 4;
+  /** A drag this close to the top or bottom of the list scrolls it, this far per movement. */
+  const scrollEdge = 24;
+  const scrollStep = 8;
+
   let renamingId: string | null = null;
   let renameValue = '';
+  let listElement: HTMLUListElement;
+  /** A press on a row that may yet become a drag. */
+  let press: { id: string; pointerId: number; x: number; y: number; cancelled: boolean } | null = null;
+  /** Set for the one click a browser raises after the release that ended a drag. */
+  let swallowClick = false;
   let draggingId: string | null = null;
   let dropHint: { id: string; position: 'above' | 'below' | 'inside' } | null = null;
 
@@ -70,6 +81,7 @@
   $: totalLayers = countLayers(document);
   $: locked = Boolean(selected?.locked);
   $: multiSelection = selectedIds.length > 1;
+  $: if (disabled) cancelDrag();
 
   function isSelected(id: string): boolean {
     return document.activeLayerId === id || selectedIds.includes(id);
@@ -116,46 +128,93 @@
     return Math.round((layer?.opacity ?? 1) * 100);
   }
 
-  function handleDragStart(event: DragEvent, row: LayerRow) {
-    if (disabled || row.layer.locked) {
-      event.preventDefault();
-      return;
-    }
-    draggingId = row.layer.id;
-    event.dataTransfer?.setData('text/plain', row.layer.id);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  /*
+   * Rows are reordered with pointer events, not HTML5 drag and drop. The window takes
+   * files dropped onto it through the host's native handler, and on Windows that handler
+   * keeps HTML5 drag events from ever reaching the page.
+   */
+  function handlePointerDown(event: PointerEvent, row: LayerRow) {
+    swallowClick = false;
+    // A finger on the list scrolls it; the Move up / down buttons reorder by touch.
+    if (event.button !== 0 || event.pointerType === 'touch' || disabled || row.layer.locked) return;
+    if ((event.target as Element).closest('.twisty, .visibility, .lock, .rename-input')) return;
+    press = { id: row.layer.id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, cancelled: false };
   }
 
   /**
    * Chooses between dropping above, below, or inside a row from where the
    * pointer sits in it. The middle band of a group row means "into the group".
    */
-  function dropPosition(event: DragEvent, row: LayerRow): 'above' | 'below' | 'inside' {
-    const target = event.currentTarget as HTMLElement | null;
-    if (!target) return 'below';
+  function dropPosition(clientY: number, target: Element, row: LayerRow): 'above' | 'below' | 'inside' {
     const bounds = target.getBoundingClientRect();
-    const offset = bounds.height > 0 ? (event.clientY - bounds.top) / bounds.height : 0.5;
+    const offset = bounds.height > 0 ? (clientY - bounds.top) / bounds.height : 0.5;
     if (row.layer.content.type === 'group' && offset > 0.3 && offset < 0.7) return 'inside';
     return offset < 0.5 ? 'above' : 'below';
   }
 
-  function handleDragOver(event: DragEvent, row: LayerRow) {
-    if (!draggingId || disabled) return;
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    dropHint = { id: row.layer.id, position: dropPosition(event, row) };
+  /** The row of this list under a point, if there is one. */
+  function rowAt(x: number, y: number): { element: Element; row: LayerRow } | null {
+    // `document` is the layer document here, so the page's has to be named in full.
+    const element = window.document.elementFromPoint(x, y)?.closest('[data-layer-id]');
+    if (!element || !listElement.contains(element)) return null;
+    const row = rows.find((entry) => entry.layer.id === element.getAttribute('data-layer-id'));
+    return row ? { element, row } : null;
   }
 
-  function handleDrop(event: DragEvent, row: LayerRow) {
-    if (!draggingId || disabled) return;
+  function handlePointerMove(event: PointerEvent) {
+    if (!press || press.cancelled || event.pointerId !== press.pointerId) return;
+    // The button was released somewhere this window never heard of it.
+    if ((event.buttons & 1) === 0) {
+      cancelDrag();
+      return;
+    }
+    if (!draggingId) {
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < dragThreshold) return;
+      draggingId = press.id;
+    }
     event.preventDefault();
-    const position = dropPosition(event, row);
-    applyDrop(draggingId, row, position);
+    const bounds = listElement.getBoundingClientRect();
+    if (event.clientY < bounds.top + scrollEdge) listElement.scrollTop -= scrollStep;
+    else if (event.clientY > bounds.bottom - scrollEdge) listElement.scrollTop += scrollStep;
+    const target = rowAt(event.clientX, event.clientY);
+    dropHint =
+      target && target.row.layer.id !== draggingId
+        ? { id: target.row.layer.id, position: dropPosition(event.clientY, target.element, target.row) }
+        : null;
+  }
+
+  function handlePointerUp(event: PointerEvent) {
+    if (!press || event.pointerId !== press.pointerId) return;
+    if (draggingId || press.cancelled) {
+      // Releasing over the row the drag began on would otherwise also click it.
+      swallowClick = true;
+      setTimeout(() => (swallowClick = false), 0);
+    }
+    if (draggingId && !disabled) {
+      const target = rowAt(event.clientX, event.clientY);
+      if (target) applyDrop(draggingId, target.row, dropPosition(event.clientY, target.element, target.row));
+    }
+    cancelDrag();
+  }
+
+  function handleDragKey(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !draggingId || !press) return;
+    event.preventDefault();
+    event.stopPropagation();
+    press.cancelled = true;
     draggingId = null;
     dropHint = null;
   }
 
-  function handleDragEnd() {
+  function swallowDragClick(event: MouseEvent) {
+    if (!swallowClick) return;
+    swallowClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function cancelDrag() {
+    press = null;
     draggingId = null;
     dropHint = null;
   }
@@ -204,6 +263,15 @@
     return next >= 0 && next < siblings.length;
   }
 </script>
+
+<svelte:window
+  on:pointermove={handlePointerMove}
+  on:pointerup={handlePointerUp}
+  on:pointercancel={cancelDrag}
+  on:blur={cancelDrag}
+  on:keydown|capture={handleDragKey}
+  on:click|capture={swallowDragClick}
+/>
 
 <section class="tool-section layers-panel" aria-labelledby="layers-heading">
   <div class="layers-heading">
@@ -255,7 +323,7 @@
         class:active={editTarget === 'layer'}
         aria-pressed={editTarget === 'layer'}
         disabled={disabled || selectedIsAdjustment || selectedIsSemantic}
-        title="Tools paint into the selected layer's pixels"
+        title="Brush and shape tools make a selection. Painting a layer's pixels is not available yet."
         on:click={() => ontargetchange('layer')}>Layer</button
       >
       <button
@@ -280,9 +348,10 @@
     {#if editTarget === 'mask'}
       Painting changes the mask on <strong>{selected?.name ?? 'this layer'}</strong>, not its pixels.
     {:else if editTarget === 'layer' && selectedIsSemantic}
-      This layer keeps editable content. Edit its contents or rasterize explicitly before painting pixels.
+      This layer keeps editable content. Edit its contents to change it, or rasterize it to turn it into pixels.
     {:else if editTarget === 'layer'}
-      Painting changes the pixels of <strong>{selected?.name ?? 'the selected layer'}</strong>.
+      Brush and shape tools make a selection. Painting the pixels of
+      <strong>{selected?.name ?? 'the selected layer'}</strong> is not available yet.
     {:else}
       Painting changes the document selection, not any layer.
     {/if}
@@ -382,7 +451,13 @@
     </div>
   {/if}
 
-  <ul class="layer-list" role="tree" aria-label="Layer stack">
+  <ul
+    class="layer-list"
+    class:reordering={draggingId !== null}
+    role="tree"
+    aria-label="Layer stack"
+    bind:this={listElement}
+  >
     {#each rows as row (row.layer.id)}
       <li
         role="treeitem"
@@ -399,13 +474,9 @@
         class:drop-below={dropHint?.id === row.layer.id && dropHint.position === 'below'}
         class:drop-inside={dropHint?.id === row.layer.id && dropHint.position === 'inside'}
         style={`--layer-depth: ${row.depth}`}
-        draggable={!disabled && !row.layer.locked}
         data-layer-id={row.layer.id}
         data-testid={`layer-row-${row.layer.id}`}
-        on:dragstart={(event) => handleDragStart(event, row)}
-        on:dragover={(event) => handleDragOver(event, row)}
-        on:drop={(event) => handleDrop(event, row)}
-        on:dragend={handleDragEnd}
+        on:pointerdown={(event) => handlePointerDown(event, row)}
       >
         <div class="row-main">
           {#if row.layer.content.type === 'group'}
@@ -448,7 +519,7 @@
           >
             <span class="thumbnail" data-kind={row.layer.content.type}>
               {#if thumbnails[row.layer.id]}
-                <img src={thumbnails[row.layer.id]} alt="" />
+                <img src={thumbnails[row.layer.id]} alt="" draggable="false" />
               {:else}
                 <em aria-hidden="true">{layerKindIcons[row.layer.content.type]}</em>
               {/if}
@@ -704,7 +775,9 @@
   .property-row output { color: var(--ink); font-family: var(--font-mono); font-size: .6rem; text-align: right; }
   .property-row input[type='range'] { width: 100%; }
   .layer-list { display: grid; gap: 3px; max-height: 340px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-  .layer-list li { position: relative; padding: 4px; border: 1px solid transparent; border-radius: 7px; background: rgba(255,255,255,.015); }
+  .layer-list li { position: relative; padding: 4px; border: 1px solid transparent; border-radius: 7px; background: rgba(255,255,255,.015); user-select: none; }
+  .layer-list.reordering, .layer-list.reordering :is(li, button) { cursor: grabbing; }
+  .rename-input { user-select: text; }
   /* A clipped layer paints only where the layer beneath it does; the bar says it hangs from that layer. */
   .layer-list li.clipped { border-left: 3px solid rgba(192,231,126,.4); }
   .layer-list li.selected { border-color: rgba(192,231,126,.5); background: rgba(192,231,126,.05); }
