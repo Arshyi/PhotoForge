@@ -97,8 +97,9 @@ and so that a hostile or merely unlucky input fails closed:
   the work on a blocking thread, not on the async executor the other commands share.
 - **No half states.** The copy is staged and renamed, the staging file is removed however the
   import ends, a manifest that cannot be written rolls the import back (no entry in memory, no
-  orphan file), and a model whose file cannot be deleted stays installed instead of being
-  reported removed.
+  orphan file; a file already in the store under that name is not deleted), and a model whose file
+  cannot be deleted stays installed instead of being reported removed. Imports and removals
+  publish the manifest one at a time, so neither can overwrite the other's change.
 - **A run is sized before it is allocated.** A run over a `w` x `h` image needs about 32 bytes
   per *output* pixel plus the tile; `run_working_bytes` computes it with checked arithmetic and
   `run_image` refuses (`OutOfMemoryRisk`) above 4 GiB, because a failed allocation ends the

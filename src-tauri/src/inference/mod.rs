@@ -100,6 +100,11 @@ pub struct ModelRegistry {
     /// up to `MAX_FILE_BYTES`, and two of them would share one staging file, so
     /// at most one runs at a time and a second is refused rather than queued.
     importing: AtomicBool,
+    /// Held while the installed set and the manifest change together. Imports
+    /// and removals run on separate threads; without this two of them write
+    /// through one staging file, and the manifest published last may have been
+    /// read before the other's change.
+    publishing: Mutex<()>,
 }
 
 /// The one-import-at-a-time claim, released when it goes out of scope.
@@ -152,11 +157,19 @@ impl ModelRegistry {
             directory,
             inner,
             importing: AtomicBool::new(false),
+            publishing: Mutex::new(()),
         }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, ModelDescriptor>> {
         self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Taken before `lock`, never while holding it.
+    fn publishing(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.publishing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -299,6 +312,11 @@ impl ModelRegistry {
                 "the model file changed while it was being imported; choose it again".into(),
             ));
         }
+        // Only publication is serialised; the slow copy above blocks no one.
+        let _publishing = self.publishing();
+        // A file may already be here under this name, left by a lost manifest,
+        // and may even be the one being imported. It is not ours to delete.
+        let already_there = target.exists();
         std::fs::rename(&staged, &target).map_err(|error| {
             AppError::ProjectIo(format!("could not install the model: {error}"))
         })?;
@@ -309,7 +327,9 @@ impl ModelRegistry {
             // Not in the manifest means not installed after a restart, so it is
             // not installed now either, and no orphan file is left behind.
             self.lock().remove(&descriptor.id);
-            let _ = std::fs::remove_file(&target);
+            if !already_there {
+                let _ = std::fs::remove_file(&target);
+            }
             return Err(error);
         }
         Ok(descriptor)
@@ -323,6 +343,7 @@ impl ModelRegistry {
     /// file cannot be removed the model stays installed, so the registry never
     /// claims a removal that did not happen.
     pub fn remove(&self, id: &str) -> Result<(), AppError> {
+        let _publishing = self.publishing();
         let Some(descriptor) = self.get(id) else {
             return Err(AppError::InvalidOperation(format!(
                 "no model with the id {id} is installed"
@@ -824,6 +845,74 @@ mod tests {
         registry
             .import(&source, descriptor("denoise-1", Capability::Denoise))
             .expect("a retry after the refusal");
+    }
+
+    /// Imports and removals run on separate blocking threads, so they can overlap. The manifest
+    /// on disk must still end up describing exactly what the registry holds.
+    #[test]
+    fn overlapping_imports_and_removals_leave_the_manifest_matching_the_registry() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("store");
+        let registry = ModelRegistry::new(&store);
+        let add = |name: String| {
+            let source = model_file(folder.path(), &format!("{name}.source.onnx"));
+            registry
+                .import(&source, descriptor(&name, Capability::Denoise))
+                .map(|_| ())
+        };
+        let ids = |registry: &ModelRegistry| {
+            registry
+                .installed()
+                .into_iter()
+                .map(|descriptor| descriptor.id)
+                .collect::<Vec<_>>()
+        };
+        for round in 0..8 {
+            for index in 0..12 {
+                add(format!("old-{round}-{index}")).unwrap();
+            }
+            std::thread::scope(|scope| {
+                let registry = &registry;
+                let removals: Vec<_> = (0..12)
+                    .map(|index| {
+                        scope.spawn(move || registry.remove(&format!("old-{round}-{index}")))
+                    })
+                    .collect();
+                add(format!("new-{round}")).expect("an import beside removals");
+                for removal in removals {
+                    removal
+                        .join()
+                        .unwrap()
+                        .expect("a removal beside other work");
+                }
+            });
+            assert_eq!(
+                ids(&ModelRegistry::new(&store)),
+                ids(&registry),
+                "round {round}: the manifest no longer matches what is installed"
+            );
+        }
+        assert_eq!(registry.installed().len(), 8);
+    }
+
+    /// A file that already sits in the store under the id's name (left by a lost manifest, say)
+    /// can be imported from there. Rolling that import back must not delete it.
+    #[test]
+    fn a_failed_import_does_not_delete_a_file_that_was_already_in_the_store() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("store");
+        std::fs::create_dir_all(store.join(MANIFEST)).unwrap();
+        let orphan = model_file(&store, "denoise-1.onnx");
+        let registry = ModelRegistry::new(&store);
+
+        registry
+            .import(&orphan, descriptor("denoise-1", Capability::Denoise))
+            .expect_err("the manifest cannot be published over a directory");
+        assert!(registry.get("denoise-1").is_none());
+        assert!(
+            orphan.exists(),
+            "the rollback deleted the file it was given"
+        );
     }
 
     /// Whether a runtime is compiled in is a different question from whether a
