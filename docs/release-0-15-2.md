@@ -325,7 +325,7 @@ each caught. Whole frontend 1,417 passed, `svelte-check` 0 errors and 0 warnings
 **Not run natively:** touch or pen, edge scrolling of a long list, Escape during a drag, a drop
 into a group, and dropping a file onto the window in this build (that code is unchanged).
 
-## Groundwork branches (0.16 and DNG), 2026-10-15, local and unpushed
+## Groundwork branches (0.16 and DNG), 2026-10-15 (since pushed, still unmerged)
 
 Three branches were cut from `2c99c6f` and are **not part of candidate 2**: each changes
 product source, so merging any of them before release would make candidate 2 a different
