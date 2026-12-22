@@ -1229,12 +1229,19 @@ async fn open_project(
     let input_path = PathBuf::from(path);
     let mut prepared = tauri::async_runtime::spawn_blocking(move || {
         let _job = crate::resources::acquire_job(None)?;
-        let loaded = if recovery {
-            crate::layers::read_managed_snapshot(&input_path)?
+        let (loaded, recovered_name) = if recovery {
+            let name = crate::layers::recovery_document_name(&input_path);
+            (crate::layers::read_managed_snapshot(&input_path)?, name)
         } else {
-            crate::layers::load_project(&input_path)?
+            (crate::layers::load_project(&input_path)?, None)
         };
-        prepare_project(loaded, input_path, request_id)
+        let mut prepared = prepare_project(loaded, input_path, request_id)?;
+        if let Some(name) = recovered_name {
+            // Show what the document was called, not the snapshot's own file name.
+            prepared.source.metadata.filename = name.clone();
+            prepared.result.metadata.filename = name;
+        }
+        Ok::<_, AppError>(prepared)
     })
     .await
     .map_err(|_| AppError::ProcessingFailure("project load worker stopped".into()))??;

@@ -68,19 +68,25 @@ pub fn read_macro_file(path: &Path) -> Result<String, AppError> {
 
 pub fn write_macro_file(path: &Path, text: &str) -> Result<PathBuf, AppError> {
     check_macro_text(text)?;
+    replace_json_file(path, text).map_err(invalid)
+}
+
+/// Replaces the `.json` file at `path`, in a folder that exists, without ever leaving half
+/// of it. The caller has already decided that `text` is something it may write.
+pub(super) fn replace_json_file(path: &Path, text: &str) -> Result<PathBuf, String> {
     let json_extension = path
         .extension()
         .and_then(|value| value.to_str())
         .is_some_and(|value| value.eq_ignore_ascii_case("json"));
     if !path.is_absolute() || !json_extension {
-        return Err(invalid("an export needs an absolute .json path"));
+        return Err("an export needs an absolute .json path".into());
     }
     let parent = path
         .parent()
         .filter(|parent| parent.is_dir())
-        .ok_or_else(|| invalid("the folder does not exist"))?;
+        .ok_or("the folder does not exist")?;
     if path.is_dir() {
-        return Err(invalid("the path is a folder"));
+        return Err("the path is a folder".into());
     }
     // Written beside the target and renamed over it, so an interrupted write leaves
     // the old file whole, not half of the new one.
@@ -88,12 +94,12 @@ pub fn write_macro_file(path: &Path, text: &str) -> Result<PathBuf, AppError> {
         ".{}.photoforge-tmp",
         path.file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("macro")
+            .unwrap_or("export")
     ));
-    fs::write(&temporary, text).map_err(|error| invalid(error.to_string()))?;
+    fs::write(&temporary, text).map_err(|error| error.to_string())?;
     if let Err(error) = fs::rename(&temporary, path) {
         let _ = fs::remove_file(&temporary);
-        return Err(invalid(error.to_string()));
+        return Err(error.to_string());
     }
     Ok(path.to_path_buf())
 }

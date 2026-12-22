@@ -337,6 +337,27 @@ describe('writing a Photoshop document', () => {
     expect(calls('export_psd_document')).toHaveLength(0);
   });
 
+  // Windows gives a typed name the type that is preselected, which is the first filter.
+  it.each([
+    ['web', 'jpg'],
+    ['print', 'jpg'],
+    ['high_jpeg', 'jpg'],
+    ['maximum_compression', 'webp'],
+    ['lossless', 'png'],
+    ['archive', 'png']
+  ])('offers the %s profile’s own format first', async (profile, extension) => {
+    await openAndClose();
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Export profile' }), { target: { value: profile } });
+    await exportTo(null);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const options = vi.mocked(save).mock.calls[0][0] as { defaultPath: string; filters: { extensions: string[] }[] };
+    expect(options.defaultPath).toBe(`poster-photoforge.${extension}`);
+    expect(options.filters[0].extensions[0]).toBe(extension);
+    // Every format is still offered, once.
+    expect(options.filters).toHaveLength(7);
+    expect(new Set(options.filters.flatMap((filter) => filter.extensions)).size).toBe(10);
+  });
+
   it('writes the layers to a Photoshop name, and shows what the file holds', async () => {
     await openAndClose();
     await exportTo(String.raw`C:\work\out.psd`);
