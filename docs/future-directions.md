@@ -1,6 +1,7 @@
 # Future directions: candidates beyond the roadmap
 
-Written 2026-11-15 against `release-0.15.2-hardening` at `024caf6`. Companion to
+Written 2026-11-15 against `release-0.15.2-hardening` at `024caf6`; links and a sample of the
+claims rechecked against `main` at `a4f357e` (0.15.3) on 2026-12-22. Companion to
 [the roadmap](roadmap.md).
 
 The roadmap's sequence (0.16 to 1.0) is the plan. This page lists what else could make
@@ -57,14 +58,9 @@ one phase.
 ### 1. Retouching and painting
 
 Today brushes paint selections and masks, with optional pen pressure. No brush engine for pixel
-layers, clone stamp, healing, dodge and burn, gradient tool or warp was found.
-
-One thing to check now, independent of any future work: with the editing target set to **Layer**,
-the Layers panel says "Painting changes the pixels of" the selected layer. In
-`handleSelectionGesture` (`src/App.svelte`) only the Mask target is routed to painting; every
-other gesture becomes a selection, and no command that paints pixels was found. If that reading
-is right, the sentence promises something the editor does not do yet. A brush engine would make
-it true; until then the wording may need to change.
+layers, clone stamp, healing, dodge and burn, gradient tool or warp was found. With the editing
+target set to **Layer**, the Layers panel says so: brush and shape tools make a selection, and
+painting a layer's pixels is not available yet (the wording was corrected in 0.15.2).
 
 | Candidate | What it adds | Builds on | Effort |
 | --- | --- | --- | --- |
@@ -78,9 +74,9 @@ it true; until then the wording may need to change.
 
 Strokes should be stored as replayable data so painting stays deterministic and testable.
 
-Content-aware fill synthesises pixels. [restoration.md](restoration.md) says today that nothing
-fills a region, and the roadmap requires visible labels for reconstructed detail, so this would
-be a new, labelled category. It is also the natural front end for 0.16 inpainting: the same tool,
+Content-aware fill synthesises pixels. [restoration.md](restoration.md) says today that no
+restoration tool infers detail that was not in the source, and the roadmap requires visible labels
+for reconstructed detail, so this would be a new, labelled category. It is also the natural front end for 0.16 inpainting: the same tool,
 with a model as an optional second engine.
 
 ### 2. Layer depth
@@ -173,7 +169,7 @@ Beyond what 0.18 names.
 
 | Candidate | What it adds | Builds on | Effort |
 | --- | --- | --- | --- |
-| Convert instead of refuse | Open CMYK, Lab, greyscale and indexed sources by converting through their profiles | The Photoshop importer refuses these today (26 of 315 files) | M |
+| Convert instead of refuse | Open CMYK, Lab and indexed sources by converting through their profiles | The Photoshop importer refuses these today, with bitmap, duotone, multichannel and 1-bit (26 of 315 files in all); greyscale already opens | M |
 | HDR photo output | Gain-map JPEG, and HDR in AVIF or JPEG XL | The scene-linear data that export currently discards except to OpenEXR | M |
 | Modern formats | JPEG XL and AVIF in and out; HEIF read | Format framework | M |
 | ACES and OpenColorIO-style transforms | Exchange with visual-effects tools | The OpenEXR path | M to L |
