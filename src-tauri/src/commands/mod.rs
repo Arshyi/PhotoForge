@@ -60,10 +60,10 @@ pub use plugins::{
     run_plugin_command, set_plugin_enabled, set_plugin_grants, test_plugin,
 };
 pub use professional::{
-    cancel_batch, create_point_operation, export_with_profile, export_workflow, generate_histogram,
-    get_batch_status, import_workflow, inspect_image_pixel, preview_batch_workflow,
-    start_batch_workflow, validate_shortcut_bindings, validate_workflow_json,
-    validate_workspace_layout,
+    cancel_batch, create_point_operation, export_with_profile, export_workflow,
+    export_workspace_settings, generate_histogram, get_batch_status, import_workflow,
+    inspect_image_pixel, preview_batch_workflow, start_batch_workflow, validate_shortcut_bindings,
+    validate_workflow_json, validate_workspace_layout,
 };
 pub use raw::register_raw_commands;
 pub use raw::{

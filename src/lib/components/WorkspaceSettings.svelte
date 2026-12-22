@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { save } from '@tauri-apps/plugin-dialog';
   import type { ShortcutBinding, WorkspaceLayout } from '../types/editor';
   import { errorMessage } from '../utils/format';
   import {
@@ -51,9 +52,20 @@
 
   function resetBindings() { shortcuts = structuredClone(defaultShortcuts); }
 
-  function downloadSettings() {
-    const url = URL.createObjectURL(new Blob([exportSettings(layouts, shortcuts)], { type: 'application/json' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'photoforge-workspace-settings.json'; anchor.click(); URL.revokeObjectURL(url);
+  // A download link does nothing useful in the packaged window (WebView2 cancels it), so
+  // this asks where to save, like every other export.
+  async function exportToFile() {
+    error = ''; message = '';
+    try {
+      const path = await save({
+        title: 'Export layouts and shortcuts',
+        defaultPath: 'photoforge-workspace-settings.json',
+        filters: [{ name: 'PhotoForge workspace settings', extensions: ['json'] }]
+      });
+      if (!path) return;
+      const saved = await invoke<string>('export_workspace_settings', { path, text: exportSettings(layouts, shortcuts) });
+      message = `Layouts and shortcuts exported to ${saved}`;
+    } catch (caught) { error = errorMessage(caught); }
   }
 
   async function importFile(event: Event) {
@@ -81,7 +93,7 @@
   </div>
   <div class="recent-layouts"><h3>Recent workspaces</h3>{#each layouts as saved}<button on:click={() => loadLayout(saved)}><span><strong>{saved.name}</strong><small>{saved.rightPanelWidth}px panel · {Math.round(saved.uiScale * 100)}% scale</small></span><b>Restore</b></button>{:else}<p>No saved layouts yet.</p>{/each}</div>
   <div class="shortcut-editor"><div class="shortcut-heading"><h3>Shortcut editor</h3><button on:click={resetBindings}>Reset defaults</button></div>{#each shortcuts as binding, index}<label><span>{binding.action}</span><input aria-label={`${binding.action} shortcut`} bind:value={shortcuts[index].keys} /></label>{/each}{#if conflicts.length}<ul class="conflicts">{#each conflicts as conflict}<li>{conflict}</li>{/each}</ul>{/if}<button class="primary" disabled={conflicts.length > 0} on:click={saveBindings}>Save shortcuts</button></div>
-  <div class="settings-transfer"><button on:click={downloadSettings}>Export layouts & shortcuts</button><label>Import settings<input type="file" accept="application/json,.json" on:change={importFile} /></label></div>
+  <div class="settings-transfer"><button on:click={exportToFile}>Export layouts & shortcuts</button><label>Import settings<input type="file" accept="application/json,.json" on:change={importFile} /></label></div>
   {#if message}<p class="settings-message" role="status">{message}</p>{/if}{#if error}<p class="settings-error" role="alert">{error}</p>{/if}
 </section>
 

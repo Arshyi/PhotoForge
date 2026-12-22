@@ -1,7 +1,12 @@
-# PhotoForge 0.15.2 development — storage and installer hardening
+# PhotoForge 0.15.2 — storage and installer hardening
 
-Status: implementation/validation in progress on `release-0.15.2-hardening`.
-This is not a released version. The published 0.15.1 artifacts remain unchanged.
+Status: published 2026-12-22 as the unsigned pre-release `v0.15.2`, from candidate 3, after
+`release-0.15.2-hardening` was merged into `main` as `219aabf` (PR #12). It was published at the
+owner's decision with the acceptance gaps below still open; the sections that follow are the
+record as it was written during development. The published 0.15.1 artifacts remain unchanged.
+The published files were tested in Windows Sandbox the same day, which closed several of those
+gaps: see *Sandbox test of the published files* below.
+[Release notes](release-notes-0-15-2.md); hashes in [SHA256SUMS.txt](../SHA256SUMS.txt).
 
 ## Build storage
 
@@ -240,15 +245,35 @@ the retention in the packaged window, where the quota is WebView2's own; other h
   up / down* buttons are the working path. This is unconfirmed: it needs one native drag of a
   layer row in the packaged executable. A fix is a pointer-event reorder (no `dataTransfer`),
   not turning the native file drop off.
+  **Since confirmed and fixed on `layer-drag-reorder`; see the 2026-12-21 section below.**
 * **Several instances.** Recovery snapshots are limited to three in one shared folder; with
   two instances running, one could prune the other's. Suspected from the design, not
   reproduced.
+  **Since confirmed in 0.15.2 and fixed on `fix-known-problems`** (see below).
 * **Workspace settings export/import.** *Export layouts & shortcuts* saves through an
   `<a download>` on a blob URL and *Import settings* uses `<input type="file">`
   (`WorkspaceSettings.svelte`); every other export goes through the native dialogs. How
   WebView2 handles that download in the packaged window (where the file lands, whether a
   dialog or the host's download bar appears) is untested. Check natively with one export and
   one import.
+  **Since checked: the export does nothing in 0.15.2. Fixed on `fix-known-problems`** (see below).
+
+### Problems in 0.15.2, fixed on `fix-known-problems`
+
+Each was reproduced with the published portable executable (`7ff88f6b…`) in Windows Sandbox.
+For *Export layouts & shortcuts* that run came after the merge: until then it had been seen only
+in a local build with the same export code, in Sandbox and on a normal desktop session.
+
+* **A typed export name became a PNG.** The Save dialog always preselected *PNG image*, and a
+  name typed without an extension takes the preselected type, so *High JPEG* and *Maximum
+  compression* wrote PNG files. The profile's format is now first.
+* **One crashed session's work was deleted by the next.** After a crash, three autosaves of
+  other work removed the unrecovered snapshot. Each session now prunes only its own
+  snapshots and keeps the newest of up to two others.
+* **A recovered document was named after the snapshot file** (`session-….photoforge-recovery`).
+  It now has the name it had.
+* **Export layouts & shortcuts wrote nothing.** WebView2 recorded the download as cancelled.
+  It now uses the Save dialog.
 
 ### Candidate 2 (built from `221ca4d`, supersedes candidate 1)
 
@@ -297,7 +322,99 @@ Still required for this candidate, none of it run: MSI install under UAC and its
 on these bytes, the NSIS Install/Verify/Uninstall stages in a pristine account, the portable
 executable launched natively, and the remaining native feature checks listed above.
 
-## Groundwork branches (0.16 and DNG), 2026-10-15, local and unpushed
+## 2026-12-21: layer drag confirmed broken and fixed; candidate 2 does not contain the fix
+
+Branch `layer-drag-reorder`, cut from `024caf6`; product change in `11c2853`. It changes product
+source, so **releasing it needs a candidate 3**.
+
+**The defect, run natively.** In candidate 2's portable executable (`2de5a3f7…`), with three
+layers (Background and two new ones), a real-mouse drag of the Background row to above the top
+row left the order unchanged; a drag ghost appeared and no drop happened. The tags `v0.15.0` and
+`v0.15.1` contain the same HTML5 handlers and the same `dragDropEnabled: true` (read from the
+tags, not run).
+
+**The fix, run natively.** In a build of `11c2853` (`photoforge.exe`
+`b4718b2be479f50df03bc3b00ef785aefa32b0080dd7efc00422d0a8aa3d6bbd`, compact profile,
+`--no-bundle`, unsigned) the same drag moved Background to the top, and one Undo restored the
+order. `dragDropEnabled` is unchanged.
+
+Also in that commit: with the editing target on **Layer**, the panel said painting changes the
+layer's pixels, but every gesture there makes a selection. The wording now says so (seen in the
+built window), as do the README, the layers guide and the roadmap.
+
+**Tests.** `LayersPanel.test.ts` 66 passed; twelve deliberate breakages of the new guards were
+each caught. Whole frontend 1,417 passed, `svelte-check` 0 errors and 0 warnings, `tsc` clean,
+30 tooling tests passed. No Rust source changed and the Rust gates were not run locally.
+
+**Not run natively:** touch or pen, edge scrolling of a long list, Escape during a drag, a drop
+into a group, and dropping a file onto the window in this build (that code is unchanged).
+
+### Candidate 3 (built from `edc7ff7`, supersedes candidate 2), 2026-12-22
+
+`layer-drag-reorder` was merged as `edc7ff7` (PR #13) after all five hosted jobs passed on
+`c94dedb`, whose tree the merge commit matches. `npm run tauri build` finished with exit 0 in the
+compact profile. Copies are in the ignored `release/0.15.2-candidate-3/`; candidates 1 and 2 are
+untouched.
+
+| Artifact | SHA-256 | Bytes | Authenticode |
+| --- | --- | --- | --- |
+| `PhotoForge_0.15.2_x64_en-US.msi` | `be170f475e011e4fb748e6a5fb9930df47127ccc8d6a0b715b467015ce4c6942` | 20,025,344 | NotSigned |
+| `PhotoForge_0.15.2_x64-setup.exe` (NSIS, per user) | `0b07e69916e68865f1ec3a638357ca1aa15e8310691c1b4a943a24b0cc122da5` | 13,693,987 | NotSigned |
+| `PhotoForge_0.15.2_x64-portable.zip` | `a391f81603706adec636aa3d6199132ed39d9bb4c6a71082b0283a48a91865f1` | 20,635,017 | NotSigned |
+| `photoforge.exe` (build output, bundle tag `UNK`; the portable executable) | `7ff88f6b14133236babf8440df239294acc2f1ea7ba7f5c98834e91e86d37def` | 61,610,496 | NotSigned |
+
+Checked without installing anything:
+
+* `tools/validate/check_msi.ps1`: `pass`, version 0.15.2, product code
+  `{C787CE41-9DE6-4FE0-937B-30AB4E266E26}`, scope `perMachine`, `ProgramFiles64Folder`, two
+  machine registry entries. `nativeLifecycleVerified` is `false`.
+* The MSI's embedded cabinet (read-only) holds three files; its executable equals the build output
+  with only the bundle tag changed from `UNK` to `MSI`, and its notices equal the repository's.
+* NSIS preflight (default action, Windows PowerShell 5.1): the hash, identity, `asInvoker`,
+  `currentUser` and `NSS` marker checks come first in the script and passed; it then **refused**
+  at the same stale per-user key as before. A refusal, not a pass.
+* The portable executable was started, its page loaded (*Open*, *Settings* and the empty state
+  read through UI Automation), and it exited on a close request leaving no process. That is a
+  start-and-close check only.
+
+Not run on these bytes: the layer drag (run on a build of `11c2853`, from which this differs only
+in documentation) and every native feature check.
+
+Still required for this candidate: MSI install under UAC and its scaling checks, the NSIS
+Install/Verify/Uninstall stages in a pristine account, and the remaining native feature checks
+listed above.
+
+## Sandbox test of the published files, 2026-12-22
+
+The NSIS setup, MSI and portable ZIP of `v0.15.2` (SHA-256 equal to `SHA256SUMS.txt`, checked
+inside the sandbox) in Windows Sandbox: Windows 11 Enterprise build 26100, WebView2
+159.0.4402.72, a clean account. Driven by scripts, with no screen capture of the host.
+
+| Check | Result |
+| --- | --- |
+| `nsis_lifecycle.ps1` Preflight, Install, Uninstall, as a non-administrator (`runas /trustlevel`) | pass, installed files as expected |
+| NSIS default install (`/S`), launch from the Start menu, close, uninstall | pass; only `%LOCALAPPDATA%\PhotoForge\diagnostics` remains |
+| NSIS 0.15.2 run over an installed 0.15.1 | one entry, now 0.15.2; executable equals the 0.15.2 NSIS payload; launches and uninstalls |
+| `msi_lifecycle.ps1` install, launch from the Desktop shortcut, close, uninstall (elevated) | pass; program folder and shortcut removed |
+| MSI 0.15.2 run over MSI 0.15.1 | refused at `LaunchConditions` (exit 1603); 0.15.1 unchanged and still removable |
+| Portable ZIP: extract, launch, close | pass |
+| Portable executable, real mouse: drag the bottom layer above the top one, then one Undo | reordered, then restored |
+| Choose another picture over unsaved work | the discard question appeared; *Keep working* kept the layers |
+| F5, after Ctrl+Shift+N showed that keys were reaching the page | layers kept |
+| Layers panel wording | says painting a layer's pixels is not available yet |
+
+Observed: `msiexec` spent about two minutes checking the unsigned package before installing,
+longer than the harness's 60-second wait, so its *Verify* stage completed that step. The 0.15.1
+MSI installed into the per-user folder left by an earlier NSIS install, the directory-reuse
+caveat recorded for 0.15.1.
+
+Still not covered: the installers' wizard pages and the UAC consent prompt (installs were silent
+and already elevated), SmartScreen (the files carried no downloaded-from-the-web mark), feature
+checks on the installed copies (run on the portable executable), Windows scaling, a second
+monitor, PSD / EXR / SVG / TIFF through the native dialogs, brush and lasso, workflows and batch,
+and opening exports in third-party editors.
+
+## Groundwork branches (0.16 and DNG), 2026-10-15 (since pushed, still unmerged)
 
 Three branches were cut from `2c99c6f` and are **not part of candidate 2**: each changes
 product source, so merging any of them before release would make candidate 2 a different

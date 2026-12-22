@@ -88,6 +88,8 @@ pub enum AppError {
     NoImageOpen,
     #[error("Workflow import failed: {0}")]
     WorkflowImport(String),
+    #[error("The settings could not be exported: {0}")]
+    SettingsExport(String),
     #[error("Workflow validation failed: {0}")]
     WorkflowValidation(String),
     #[error("Batch processing failed: {0}")]
@@ -237,6 +239,7 @@ impl AppError {
             Self::ResourceBudget { .. } => "resource_budget",
             Self::NoImageOpen => "no_image_open",
             Self::WorkflowImport(_) => "workflow_import",
+            Self::SettingsExport(_) => "settings_export",
             Self::WorkflowValidation(_) => "workflow_validation",
             Self::BatchFailure(_) => "batch_failure",
             Self::PerspectiveCorrection(_) => "perspective_correction",

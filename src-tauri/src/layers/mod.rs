@@ -44,8 +44,8 @@ pub use project::{
 pub use recovery::{
     discard_all as discard_recovery_snapshots, discard_managed_snapshot,
     discard_snapshot as discard_recovery_snapshot, list_snapshots as list_recovery_snapshots,
-    read_managed_snapshot, read_snapshot as read_recovery_snapshot,
-    write_snapshot as write_recovery_snapshot,
+    managed_snapshot_document_name as recovery_document_name, read_managed_snapshot,
+    read_snapshot as read_recovery_snapshot, write_snapshot as write_recovery_snapshot,
     write_snapshot_typed as write_recovery_snapshot_typed,
     write_snapshot_typed_with_metadata as write_recovery_snapshot_typed_with_metadata,
     RecoveryRecord, MAX_RECOVERY_SNAPSHOTS, RECOVERY_EXTENSION,

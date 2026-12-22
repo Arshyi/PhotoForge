@@ -4352,18 +4352,22 @@
         : selectedProfile === 'maximum_compression'
           ? 'webp'
           : 'png';
+      const formats = [
+        { name: 'PNG image', extensions: ['png'] },
+        { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+        { name: 'WebP image', extensions: ['webp'] },
+        { name: 'TIFF image (8 or 16 bits, profile and metadata)', extensions: ['tif', 'tiff'] },
+        { name: 'Photoshop document (layers kept)', extensions: ['psd', 'psb'] },
+        { name: 'SVG (shape layers)', extensions: ['svg'] },
+        { name: 'OpenEXR (scene-linear float, composited)', extensions: ['exr'] }
+      ];
+      // Windows preselects the first entry as "Save as type" and gives a typed name without an
+      // extension that type, which decides what is written. So the profile's format goes first.
+      const preferred = formats.findIndex((format) => format.extensions.includes(extension));
       const outputPath = await save({
         title: 'Export edited photo',
         defaultPath: `${stem}-photoforge.${extension}`,
-        filters: [
-          { name: 'PNG image', extensions: ['png'] },
-          { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
-          { name: 'WebP image', extensions: ['webp'] },
-          { name: 'TIFF image (8 or 16 bits, profile and metadata)', extensions: ['tif', 'tiff'] },
-          { name: 'Photoshop document (layers kept)', extensions: ['psd', 'psb'] },
-          { name: 'SVG (shape layers)', extensions: ['svg'] },
-          { name: 'OpenEXR (scene-linear float, composited)', extensions: ['exr'] }
-        ]
+        filters: [formats[preferred], ...formats.filter((_, index) => index !== preferred)]
       });
       if (!outputPath) return;
       if (!metadata || opening || selectionBusy || geometryMutationBusy || refineOriginalMask ||
