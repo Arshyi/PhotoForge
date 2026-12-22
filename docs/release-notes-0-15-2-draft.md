@@ -46,7 +46,9 @@ Unsigned: no code-signing identity exists and none is claimed.
   NSIS installer's lifecycle; the portable executable; PSD, EXR, SVG and TIFF through the native
   dialogs; brush and lasso; workflows and batch; 200 % scaling (waived), a second monitor,
   another user account.
-- Dragging a layer row in the Layers panel to reorder may not work in the packaged window (the
-  *Move layer up / down* buttons do); unconfirmed, see the ledger.
+- Candidate 2 cannot reorder layers by dragging them in the Layers panel (the
+  *Move layer up / down* buttons work), and its panel wrongly says brush tools paint a layer's
+  pixels. Both are fixed on `layer-drag-reorder` and confirmed there in a built window; a release
+  containing them needs a new candidate. See the ledger.
 - Optional neural models are not bundled and not downloaded; the deterministic editor does not
   depend on them.
