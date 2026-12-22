@@ -260,8 +260,9 @@ the retention in the packaged window, where the quota is WebView2's own; other h
 
 ### Problems in 0.15.2, fixed on `fix-known-problems`
 
-Each was reproduced in the published build (the portable one in Windows Sandbox; the export
-press also on a normal desktop session).
+Each was reproduced with the published portable executable (`7ff88f6b…`) in Windows Sandbox.
+For *Export layouts & shortcuts* that run came after the merge: until then it had been seen only
+in a local build with the same export code, in Sandbox and on a normal desktop session.
 
 * **A typed export name became a PNG.** The Save dialog always preselected *PNG image*, and a
   name typed without an extension takes the preselected type, so *High JPEG* and *Maximum
