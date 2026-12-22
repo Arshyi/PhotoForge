@@ -171,8 +171,9 @@ the existing Phase 7 mask engine unchanged.
   than a flattened image
 - **Full undo and redo** for every layer operation, with slider drags and
   drag-and-drop reorders each collapsing into one logical step
-- **An explicit editing target** so painting into a mask can never be mistaken
-  for painting into pixels
+- **An explicit editing target** so painting a mask can never be mistaken for
+  making a selection. There is no pixel brush yet: brush and shape tools select,
+  or paint masks
 - **Current-layer sampling** for histogram, pixel inspection, and selection
   tools, with stale-document guards
 - **Mask-target shape and brush gestures** mapped through a pixel layer's

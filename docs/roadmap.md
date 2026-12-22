@@ -196,7 +196,8 @@ Version 0.6.0 adds deterministic curves, levels, point sampling, crop, straighte
 - `.photoforge` project format storing the tree rather than a flattened image
 - Full undo and redo for every layer operation, with gesture coalescing and no pixel snapshots
 - Copy-on-write pixel buffers shared between layers, bounded and released with history
-- Explicit editing target so painting into a mask cannot be mistaken for painting into pixels
+- Explicit editing target so painting into a mask cannot be mistaken for making a selection
+  (no tool paints pixels yet)
 - Existing Phase 1–7.1 behavior preserved: a plain single-layer document keeps the original render and export path
 - Editable curves and selective-colour adjustment layers, including a keyboard-operable curve editor
 - Bounded periodic local recovery snapshots with startup recovery and explicit discard
