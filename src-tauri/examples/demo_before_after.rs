@@ -41,8 +41,8 @@ struct Recipe {
     steps: Vec<Step>,
     #[serde(default)]
     before_steps: Vec<Step>,
-    /// Regions `(x, y, width, height)` of the prepared picture whose mean and standard deviation of
-    /// luminance are reported before and after. Only meaningful when the steps keep the size.
+    /// Regions `(x, y, width, height)` whose mean and standard deviation of luminance are reported
+    /// for the "before" and the "after" picture. Skipped when the two differ in size.
     #[serde(default)]
     measure: Vec<Measure>,
 }
@@ -294,11 +294,17 @@ fn main() {
     let before_path = save(&before, "before");
     let after_path = save(&after, "after");
 
+    // The same rectangle is the same content only when the two pictures are the same size.
+    let comparable = before.dimensions() == after.dimensions();
+    if !comparable && !recipe.measure.is_empty() {
+        eprintln!("measure: skipped, the before and after pictures differ in size");
+    }
     let measurements: Vec<serde_json::Value> = recipe
         .measure
         .iter()
+        .filter(|_| comparable)
         .filter_map(|m| {
-            let (b_mean, b_std) = luminance_stats(&prepared, m.region)?;
+            let (b_mean, b_std) = luminance_stats(&before, m.region)?;
             let (a_mean, a_std) = luminance_stats(&after, m.region)?;
             Some(serde_json::json!({
                 "label": m.label, "region": m.region,

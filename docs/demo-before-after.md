@@ -18,6 +18,9 @@ step took, and any measurements) into the output directory.
 * They are the output of `high_precision::apply` (the float pipeline every typed operation goes
   through) and of the layer compositor (for scaling). They are **not** screenshots of the
   application, and the user-interface path (panels, dialogs, undo) is not exercised.
+* The input is read with the `image` library (PNG, JPEG or WebP), **not** the application's open
+  path: a camera's orientation tag and an embedded colour profile are ignored, so a phone photograph
+  may come out sideways. Rotate it in an image viewer first, or add a rotate step under `prepare`.
 * Scaling is the layer transform of the Transform panel, rendered by the compositor with
   **bilinear or nearest-neighbour** interpolation, the two a layer has. No editing operation
   resizes a picture any other way (previews and reduced opens do their own internal downscaling),
@@ -63,8 +66,8 @@ step took, and any measurements) into the output directory.
   `operation` only inside it, as a masked operation. The report states how much of the picture the
   selection covered.
 * `measure` regions report the mean and standard deviation of Rec. 709 luminance of the encoded
-  8-bit picture before and after; they are only meaningful when the steps keep the size, and they are
-  a description of one region, not a validation.
+  8-bit "before" and "after" pictures; they are skipped when the two differ in size, and they are a
+  description of one region, not a validation.
 
 ## The 2026-10-16 talk
 
