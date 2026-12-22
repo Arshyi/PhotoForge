@@ -249,12 +249,30 @@ the retention in the packaged window, where the quota is WebView2's own; other h
 * **Several instances.** Recovery snapshots are limited to three in one shared folder; with
   two instances running, one could prune the other's. Suspected from the design, not
   reproduced.
+  **Since confirmed in 0.15.2 and fixed on `fix-known-problems`** (see below).
 * **Workspace settings export/import.** *Export layouts & shortcuts* saves through an
   `<a download>` on a blob URL and *Import settings* uses `<input type="file">`
   (`WorkspaceSettings.svelte`); every other export goes through the native dialogs. How
   WebView2 handles that download in the packaged window (where the file lands, whether a
   dialog or the host's download bar appears) is untested. Check natively with one export and
   one import.
+  **Since checked: the export does nothing in 0.15.2. Fixed on `fix-known-problems`** (see below).
+
+### Problems in 0.15.2, fixed on `fix-known-problems`
+
+Each was reproduced in the published build (the portable one in Windows Sandbox; the export
+press also on a normal desktop session).
+
+* **A typed export name became a PNG.** The Save dialog always preselected *PNG image*, and a
+  name typed without an extension takes the preselected type, so *High JPEG* and *Maximum
+  compression* wrote PNG files. The profile's format is now first.
+* **One crashed session's work was deleted by the next.** After a crash, three autosaves of
+  other work removed the unrecovered snapshot. Each session now prunes only its own
+  snapshots and keeps the newest of up to two others.
+* **A recovered document was named after the snapshot file** (`session-….photoforge-recovery`).
+  It now has the name it had.
+* **Export layouts & shortcuts wrote nothing.** WebView2 recorded the download as cancelled.
+  It now uses the Save dialog.
 
 ### Candidate 2 (built from `221ca4d`, supersedes candidate 1)
 
