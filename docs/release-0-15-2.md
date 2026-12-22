@@ -325,6 +325,41 @@ each caught. Whole frontend 1,417 passed, `svelte-check` 0 errors and 0 warnings
 **Not run natively:** touch or pen, edge scrolling of a long list, Escape during a drag, a drop
 into a group, and dropping a file onto the window in this build (that code is unchanged).
 
+### Candidate 3 (built from `edc7ff7`, supersedes candidate 2), 2026-12-22
+
+`layer-drag-reorder` was merged as `edc7ff7` (PR #13) after all five hosted jobs passed on
+`c94dedb`, whose tree the merge commit matches. `npm run tauri build` finished with exit 0 in the
+compact profile. Copies are in the ignored `release/0.15.2-candidate-3/`; candidates 1 and 2 are
+untouched.
+
+| Artifact | SHA-256 | Bytes | Authenticode |
+| --- | --- | --- | --- |
+| `PhotoForge_0.15.2_x64_en-US.msi` | `be170f475e011e4fb748e6a5fb9930df47127ccc8d6a0b715b467015ce4c6942` | 20,025,344 | NotSigned |
+| `PhotoForge_0.15.2_x64-setup.exe` (NSIS, per user) | `0b07e69916e68865f1ec3a638357ca1aa15e8310691c1b4a943a24b0cc122da5` | 13,693,987 | NotSigned |
+| `PhotoForge_0.15.2_x64-portable.zip` | `a391f81603706adec636aa3d6199132ed39d9bb4c6a71082b0283a48a91865f1` | 20,635,017 | NotSigned |
+| `photoforge.exe` (build output, bundle tag `UNK`; the portable executable) | `7ff88f6b14133236babf8440df239294acc2f1ea7ba7f5c98834e91e86d37def` | 61,610,496 | NotSigned |
+
+Checked without installing anything:
+
+* `tools/validate/check_msi.ps1`: `pass`, version 0.15.2, product code
+  `{C787CE41-9DE6-4FE0-937B-30AB4E266E26}`, scope `perMachine`, `ProgramFiles64Folder`, two
+  machine registry entries. `nativeLifecycleVerified` is `false`.
+* The MSI's embedded cabinet (read-only) holds three files; its executable equals the build output
+  with only the bundle tag changed from `UNK` to `MSI`, and its notices equal the repository's.
+* NSIS preflight (default action, Windows PowerShell 5.1): the hash, identity, `asInvoker`,
+  `currentUser` and `NSS` marker checks come first in the script and passed; it then **refused**
+  at the same stale per-user key as before. A refusal, not a pass.
+* The portable executable was started, its page loaded (*Open*, *Settings* and the empty state
+  read through UI Automation), and it exited on a close request leaving no process. That is a
+  start-and-close check only.
+
+Not run on these bytes: the layer drag (run on a build of `11c2853`, from which this differs only
+in documentation) and every native feature check.
+
+Still required for this candidate: MSI install under UAC and its scaling checks, the NSIS
+Install/Verify/Uninstall stages in a pristine account, and the remaining native feature checks
+listed above.
+
 ## Groundwork branches (0.16 and DNG), 2026-10-15 (since pushed, still unmerged)
 
 Three branches were cut from `2c99c6f` and are **not part of candidate 2**: each changes
