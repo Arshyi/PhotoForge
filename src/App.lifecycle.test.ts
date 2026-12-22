@@ -98,6 +98,7 @@ describe('App document lifecycle', { timeout: 30_000 }, () => {
   let snapshots: RecoveryRecord[];
   let failSave: boolean;
   let failPixelWorker: boolean;
+  let failRestore: boolean;
   let importedWorkflow: Workflow | null;
   let pendingTransaction: Promise<unknown> | null;
   let loadedProject: ProjectLoadResult | null;
@@ -107,6 +108,7 @@ describe('App document lifecycle', { timeout: 30_000 }, () => {
     snapshots = [];
     failSave = false;
     failPixelWorker = false;
+    failRestore = false;
     importedWorkflow = null;
     pendingTransaction = null;
     loadedProject = null;
@@ -126,7 +128,10 @@ describe('App document lifecycle', { timeout: 30_000 }, () => {
         case 'import_workflow': return workflowDocument(importedWorkflow!);
         case 'plan_layer_workflow': return { targets: [], steps: (args.steps as unknown[]).length };
         case 'load_layer_project': return loadedProject ?? projectResult();
-        case 'restore_recovery_snapshot': return projectResult(8001);
+        case 'restore_recovery_snapshot':
+          if (failRestore) throw new Error('The snapshot is damaged');
+          return projectResult(8001);
+        case 'write_recovery_snapshot': return { snapshotPath: 'C:\\recovery\\autosave', bytes: 10 };
         case 'open_image': return {
           metadata, documentId: 6001, isCurrent: true, backgroundPixelId: 'pxoriginal',
           originalPreviewDataUrl: originalUrl, previewDataUrl: originalUrl, processingTimeMs: 1
@@ -382,6 +387,44 @@ describe('App document lifecycle', { timeout: 30_000 }, () => {
       const path = (args as Record<string, unknown>).path;
       return path === unrelated || path === null;
     })).toBe(false);
+  });
+
+  const offered: RecoveryRecord = {
+    projectPath: null, documentName: 'Current work', savedAt: '2026-09-04T00:00:00Z',
+    snapshotPath: 'C:\\recovery\\offered.pfrecovery', bytes: 10
+  };
+
+  it('says which document each autosave holds, so only that document loses earlier ones', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(App);
+      await makeUnsavedEdit();
+      await vi.advanceTimersByTimeAsync(90_000);
+      await waitFor(() => expect(calls('write_recovery_snapshot').length).toBeGreaterThan(0));
+      expect(argsFor('write_recovery_snapshot').documentId).toBe(6001);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('discards the offered snapshot along with the earlier ones', async () => {
+    snapshots = [offered];
+    render(App);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(calls('discard_recovery_snapshot')).toHaveLength(1));
+    expect(argsFor('discard_recovery_snapshot')).toEqual({ path: offered.snapshotPath });
+  });
+
+  it('keeps the earlier snapshots when the one discarded would not open', async () => {
+    snapshots = [offered];
+    failRestore = true;
+    render(App);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Recover' }));
+    await screen.findByText('The snapshot is damaged');
+    await fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(calls('discard_recovery_snapshot')).toHaveLength(1));
+    expect(argsFor('discard_recovery_snapshot'))
+      .toEqual({ path: offered.snapshotPath, keepEarlier: true });
   });
 
   it('imports and replays a mixed schema-v2 workflow as one undoable document edit', async () => {

@@ -1875,6 +1875,7 @@ pub async fn write_recovery_snapshot(
     project_path: Option<String>,
     document_name: String,
     saved_at: String,
+    document_id: u64,
     state: State<'_, AppState>,
 ) -> Result<crate::layers::RecoveryRecord, AppError> {
     document.validate()?;
@@ -1903,6 +1904,7 @@ pub async fn write_recovery_snapshot(
             &saved_at,
             None,
             source_metadata.as_deref(),
+            Some(document_id),
         )
     })
     .await
@@ -1927,10 +1929,16 @@ pub async fn restore_recovery_snapshot(
 }
 
 #[tauri::command]
-pub async fn discard_recovery_snapshot(path: Option<String>) -> Result<usize, AppError> {
+pub async fn discard_recovery_snapshot(
+    path: Option<String>,
+    keep_earlier: Option<bool>,
+) -> Result<usize, AppError> {
     match path {
         Some(path) => {
-            crate::layers::discard_managed_snapshot(&PathBuf::from(path))?;
+            crate::layers::discard_managed_snapshot(
+                &PathBuf::from(path),
+                keep_earlier.unwrap_or(false),
+            )?;
             Ok(1)
         }
         None => crate::layers::discard_recovery_snapshots(None),

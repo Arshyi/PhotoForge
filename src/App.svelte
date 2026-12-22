@@ -512,6 +512,7 @@
   let layerRevision = 0;
   let originalPixelId: string | null = null;
   let recoveryPaths = new Set<string>();
+  let unreadableRecoveryPath: string | null = null;
 
   $: comparisonUsesSplitView = comparison && (comparisonMode === 'split' || valueFor(operations, 'rotate', 0) % 360 !== 0);
   $: selectionCanvasWidth = selectionState.canvasWidth || metadata?.width || 0;
@@ -3303,7 +3304,8 @@
         cloneOperations(operations),
         projectPath,
         documentTitle || metadata?.filename || 'Untitled',
-        timestamp()
+        timestamp(),
+        documentId
       );
       recoveryPaths.add(snapshot.snapshotPath);
     } catch {
@@ -3355,6 +3357,7 @@
       schedulePreview();
       notify(`Recovered ${offer.documentName}. Save it to keep the recovered work.`);
     } catch (error) {
+      unreadableRecoveryPath = offer.snapshotPath;
       notify(errorMessage(error), 'error');
     } finally {
       opening = false;
@@ -3368,7 +3371,8 @@
     recoveryOffer = null;
     if (!offer) return;
     try {
-      await discardRecoverySnapshot(offer.snapshotPath);
+      // If it would not open, the autosaves before it may be all that is left of the work.
+      await discardRecoverySnapshot(offer.snapshotPath, offer.snapshotPath === unreadableRecoveryPath);
     } catch {
       // The snapshot is already gone.
     }

@@ -62,14 +62,23 @@ fn session_token() -> &'static str {
     })
 }
 
-/// The session part of a snapshot's name. Snapshots written before 0.15.3 carry none and
-/// count together as one earlier session.
-fn session_of(snapshot: &Path) -> &str {
+/// One `~`-separated part of a snapshot's name: `session-{time}~{session}~{document}`.
+fn name_part(snapshot: &Path, index: usize) -> Option<&str> {
     snapshot
         .file_stem()
         .and_then(|name| name.to_str())
-        .and_then(|name| name.split_once('~'))
-        .map_or("", |(_, session)| session)
+        .and_then(|name| name.split('~').nth(index))
+}
+
+/// The session part of a snapshot's name. Snapshots written before 0.15.3 carry none and
+/// count together as one earlier session.
+fn session_of(snapshot: &Path) -> &str {
+    name_part(snapshot, 1).unwrap_or("")
+}
+
+/// Which of its session's documents a snapshot holds, where its name says.
+fn document_of(snapshot: &Path) -> Option<&str> {
+    name_part(snapshot, 2)
 }
 
 fn map_io(error: std::io::Error) -> AppError {
@@ -118,7 +127,14 @@ pub fn write_snapshot(
         saved_at,
         saved_at,
     )?;
-    write_snapshot_bytes(bytes, project_path, document_name, saved_at, directory)
+    write_snapshot_bytes(
+        bytes,
+        project_path,
+        document_name,
+        saved_at,
+        directory,
+        None,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -140,10 +156,18 @@ pub fn write_snapshot_typed(
         saved_at,
         saved_at,
     )?;
-    write_snapshot_bytes(bytes, project_path, document_name, saved_at, directory)
+    write_snapshot_bytes(
+        bytes,
+        project_path,
+        document_name,
+        saved_at,
+        directory,
+        None,
+    )
 }
 
-/// As [`write_snapshot_typed`], with the source's metadata kept in the snapshot.
+/// As [`write_snapshot_typed`], with the source's metadata kept in the snapshot, and the
+/// snapshot marked with which document of this session it holds.
 #[allow(clippy::too_many_arguments)]
 pub fn write_snapshot_typed_with_metadata(
     document: &LayerDocument,
@@ -155,6 +179,7 @@ pub fn write_snapshot_typed_with_metadata(
     saved_at: &str,
     directory: Option<&Path>,
     metadata: Option<&crate::metadata::SourceMetadata>,
+    document_key: Option<u64>,
 ) -> Result<RecoveryRecord, AppError> {
     let mut bytes = encode_project_typed(
         document,
@@ -167,7 +192,14 @@ pub fn write_snapshot_typed_with_metadata(
     if let Some(metadata) = metadata {
         bytes = super::project::attach_source_metadata(bytes, metadata)?;
     }
-    write_snapshot_bytes(bytes, project_path, document_name, saved_at, directory)
+    write_snapshot_bytes(
+        bytes,
+        project_path,
+        document_name,
+        saved_at,
+        directory,
+        document_key,
+    )
 }
 
 fn write_snapshot_bytes(
@@ -176,6 +208,7 @@ fn write_snapshot_bytes(
     document_name: &str,
     saved_at: &str,
     directory: Option<&Path>,
+    document_key: Option<u64>,
 ) -> Result<RecoveryRecord, AppError> {
     let folder = match directory {
         Some(directory) => directory.to_path_buf(),
@@ -196,7 +229,10 @@ fn write_snapshot_bytes(
         })
         .collect();
     let session = session_token();
-    let snapshot = folder.join(format!("session-{stem}~{session}.{RECOVERY_EXTENSION}"));
+    let document = document_key.map_or_else(String::new, |key| format!("~{key}"));
+    let snapshot = folder.join(format!(
+        "session-{stem}~{session}{document}.{RECOVERY_EXTENSION}"
+    ));
 
     let temporary = TempFileBuilder::new()
         .prefix(".photoforge-recovery-")
@@ -404,12 +440,45 @@ pub fn discard_snapshot(path: &Path) -> Result<(), AppError> {
     }
 }
 
-/// Deletes a renderer-selected snapshot only after confining it to the managed
-/// recovery directory.
-pub fn discard_managed_snapshot(path: &Path) -> Result<(), AppError> {
+/// Removes the snapshots that came before this one for the same document of the same
+/// session. A session keeps several, and once the newest has been saved or thrown away the
+/// rest are out of date; left behind, they were offered at a later start. Other documents,
+/// and snapshots whose name does not say which document they hold, are left alone.
+fn discard_earlier(snapshot: &Path) {
+    let (Some(folder), Some(name), Some(document)) = (
+        snapshot.parent(),
+        snapshot.file_name(),
+        document_of(snapshot),
+    ) else {
+        return;
+    };
+    let session = session_of(snapshot);
+    // Names begin with the time they were written, so an earlier one sorts first.
+    for other in snapshot_files(folder).unwrap_or_default() {
+        if other.file_name().is_some_and(|earlier| earlier < name)
+            && session_of(&other) == session
+            && document_of(&other) == Some(document)
+        {
+            let _ = discard_snapshot(&other);
+        }
+    }
+}
+
+/// `keep_earlier` is for a snapshot that could not be read: the ones before it are then
+/// the only copy of the work.
+fn discard_dealt_with(path: &Path, keep_earlier: bool) -> Result<(), AppError> {
+    if !keep_earlier {
+        discard_earlier(path);
+    }
+    discard_snapshot(path)
+}
+
+/// Deletes a renderer-selected snapshot, and unless told otherwise the earlier ones of the
+/// same document, only after confining it to the managed recovery directory.
+pub fn discard_managed_snapshot(path: &Path, keep_earlier: bool) -> Result<(), AppError> {
     let directory = recovery_directory()?;
     let path = managed_snapshot_path(path, &directory)?;
-    discard_snapshot(&path)
+    discard_dealt_with(&path, keep_earlier)
 }
 
 /// Removes every snapshot, used when the user closes a document cleanly.
@@ -704,6 +773,103 @@ mod tests {
         assert!(!sidecar_path(&path).exists());
         // Discarding again is not an error.
         discard_snapshot(&path).unwrap();
+    }
+
+    /// A snapshot as the running app writes it: marked with its document.
+    fn write_for(folder: &Path, saved_at: &str, document_key: u64) -> PathBuf {
+        let buffer = image(8, 8);
+        let pixels = vec![("pxbase".to_string(), &buffer)];
+        let bytes =
+            encode_project(&document(), &[], &pixels, "0.15.4", saved_at, saved_at).unwrap();
+        let record = write_snapshot_bytes(
+            bytes,
+            None,
+            "Untitled",
+            saved_at,
+            Some(folder),
+            Some(document_key),
+        )
+        .unwrap();
+        PathBuf::from(record.snapshot_path)
+    }
+
+    #[test]
+    fn a_dealt_with_snapshot_takes_the_earlier_ones_of_its_document_with_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path();
+        let other_document = write_for(folder, "2026-09-03T10-00-00Z", 7);
+        let earlier = write_for(folder, "2026-09-03T10-01-00Z", 8);
+        let offered = write_for(folder, "2026-09-03T10-02-00Z", 8);
+
+        discard_dealt_with(&offered, false).unwrap();
+
+        assert!(!offered.exists() && !earlier.exists());
+        assert!(!sidecar_path(&earlier).exists());
+        assert!(other_document.exists() && sidecar_path(&other_document).exists());
+        assert_eq!(saved_times(folder), vec!["2026-09-03T10-00-00Z"]);
+    }
+
+    #[test]
+    fn a_later_snapshot_and_another_sessions_are_never_taken_with_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path();
+        // Same time order and document number as this session's, but another run wrote it.
+        let crashed = write_for(folder, "2026-09-03T09-00-00Z", 8);
+        let renamed = crashed.with_file_name(format!(
+            "session-2026-09-03T09-00-00Z~crashed~8.{RECOVERY_EXTENSION}"
+        ));
+        fs::rename(&crashed, &renamed).unwrap();
+        fs::rename(sidecar_path(&crashed), sidecar_path(&renamed)).unwrap();
+        let dealt_with = write_for(folder, "2026-09-03T10-00-00Z", 8);
+        let later = write_for(folder, "2026-09-03T10-01-00Z", 8);
+
+        discard_dealt_with(&dealt_with, false).unwrap();
+
+        assert!(!dealt_with.exists());
+        assert!(later.exists());
+        assert!(renamed.exists());
+    }
+
+    #[test]
+    fn an_unreadable_snapshot_is_discarded_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path();
+        let earlier = write_for(folder, "2026-09-03T10-00-00Z", 8);
+        let broken = write_for(folder, "2026-09-03T10-01-00Z", 8);
+
+        discard_dealt_with(&broken, true).unwrap();
+
+        assert!(!broken.exists());
+        assert!(read_snapshot(&earlier).is_ok());
+    }
+
+    #[test]
+    fn snapshots_that_do_not_name_their_document_are_discarded_one_at_a_time() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path();
+        // What 0.15.3 and 0.15.2 wrote: a session and no document, or neither.
+        for session in ["crashed", ""] {
+            let earlier = as_session(&write(folder, "2026-09-03T08-00-00Z", None), session);
+            let offered = as_session(&write(folder, "2026-09-03T09-00-00Z", None), session);
+            discard_dealt_with(&offered, false).unwrap();
+            assert!(!offered.exists());
+            assert!(earlier.exists(), "session {session:?}");
+            discard_snapshot(&earlier).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_document_number_in_the_name_does_not_split_its_session() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path();
+        for index in 0..(MAX_RECOVERY_SNAPSHOTS + 3) {
+            write_for(
+                folder,
+                &format!("2026-09-03T10-00-{index:02}Z"),
+                index as u64,
+            );
+        }
+        assert_eq!(saved_times(folder).len(), MAX_RECOVERY_SNAPSHOTS);
     }
 
     #[test]
