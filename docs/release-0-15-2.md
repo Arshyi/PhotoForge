@@ -240,6 +240,7 @@ the retention in the packaged window, where the quota is WebView2's own; other h
   up / down* buttons are the working path. This is unconfirmed: it needs one native drag of a
   layer row in the packaged executable. A fix is a pointer-event reorder (no `dataTransfer`),
   not turning the native file drop off.
+  **Since confirmed and fixed on `layer-drag-reorder`; see the 2026-12-21 section below.**
 * **Several instances.** Recovery snapshots are limited to three in one shared folder; with
   two instances running, one could prune the other's. Suspected from the design, not
   reproduced.
@@ -296,6 +297,33 @@ folder):
 Still required for this candidate, none of it run: MSI install under UAC and its scaling checks
 on these bytes, the NSIS Install/Verify/Uninstall stages in a pristine account, the portable
 executable launched natively, and the remaining native feature checks listed above.
+
+## 2026-12-21: layer drag confirmed broken and fixed; candidate 2 does not contain the fix
+
+Branch `layer-drag-reorder`, cut from `024caf6`; product change in `11c2853`. It changes product
+source, so **releasing it needs a candidate 3**.
+
+**The defect, run natively.** In candidate 2's portable executable (`2de5a3f7…`), with three
+layers (Background and two new ones), a real-mouse drag of the Background row to above the top
+row left the order unchanged; a drag ghost appeared and no drop happened. The tags `v0.15.0` and
+`v0.15.1` contain the same HTML5 handlers and the same `dragDropEnabled: true` (read from the
+tags, not run).
+
+**The fix, run natively.** In a build of `11c2853` (`photoforge.exe`
+`b4718b2be479f50df03bc3b00ef785aefa32b0080dd7efc00422d0a8aa3d6bbd`, compact profile,
+`--no-bundle`, unsigned) the same drag moved Background to the top, and one Undo restored the
+order. `dragDropEnabled` is unchanged.
+
+Also in that commit: with the editing target on **Layer**, the panel said painting changes the
+layer's pixels, but every gesture there makes a selection. The wording now says so (seen in the
+built window), as do the README, the layers guide and the roadmap.
+
+**Tests.** `LayersPanel.test.ts` 66 passed; twelve deliberate breakages of the new guards were
+each caught. Whole frontend 1,417 passed, `svelte-check` 0 errors and 0 warnings, `tsc` clean,
+30 tooling tests passed. No Rust source changed and the Rust gates were not run locally.
+
+**Not run natively:** touch or pen, edge scrolling of a long list, Escape during a drag, a drop
+into a group, and dropping a file onto the window in this build (that code is unchanged).
 
 ## Groundwork branches (0.16 and DNG), 2026-10-15, local and unpushed
 
