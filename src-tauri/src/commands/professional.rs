@@ -194,6 +194,14 @@ pub fn export_workflow(path: String, document: WorkflowDocument) -> Result<Strin
     save_workflow(&PathBuf::from(path), &document).map(|saved| saved.to_string_lossy().into_owned())
 }
 
+/// Writes the exported layouts and shortcuts where the Save dialog said to.
+#[tauri::command]
+pub fn export_workspace_settings(path: String, text: String) -> Result<String, AppError> {
+    let checked = crate::infrastructure::local_path::validated_local_path(&path)?;
+    crate::infrastructure::write_settings_file(&checked, &text)
+        .map(|saved| saved.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub async fn preview_batch_workflow(
     options: BatchOptions,
@@ -407,5 +415,18 @@ mod tests {
             validate_shortcut_bindings(bindings.clone()).unwrap(),
             bindings
         );
+    }
+
+    #[test]
+    fn a_settings_export_goes_through_the_local_path_guard() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().display().to_string();
+        std::fs::create_dir(directory.path().join("sub")).unwrap();
+        let text = r#"{"schemaVersion":1,"layouts":[],"shortcuts":[]}"#;
+        // Would succeed without the guard: it names a real folder through a traversal.
+        let through = format!(r"{root}\sub\..\s.json");
+        assert!(export_workspace_settings(through, text.into()).is_err());
+        assert!(!directory.path().join("s.json").exists());
+        assert!(export_workspace_settings(format!(r"{root}\s.json"), text.into()).is_ok());
     }
 }

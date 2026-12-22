@@ -251,12 +251,20 @@ While a layer document has unsaved changes, 0.8.0 writes a recovery snapshot
 every 90 seconds under `%LOCALAPPDATA%\PhotoForge\recovery`. The snapshot uses
 the distinct `.photoforge-recovery` extension and contains an ordinary validated
 project payload; a small JSON sidecar records its display name, timestamp, and
-source project path when one exists. At most three snapshots are retained.
+source project path when one exists.
+
+Each running copy keeps its own three newest snapshots; the file name carries a
+session identifier. It also keeps the newest snapshot of up to two other
+sessions (a copy that crashed, or a second window), so one copy's autosaves do
+not delete another's unrecovered work. Snapshots written before 0.15.3 carry no
+identifier and count together as one session.
 
 The project payload is written through a temporary file and synchronized before
 it is persisted. A missing or unreadable sidecar is skipped, and a corrupt
 snapshot is rejected by the same checksummed reader as an ordinary project. On
-startup PhotoForge offers the newest readable snapshot. Recovered work remains
+startup PhotoForge offers the newest readable snapshot, under the document name
+in its sidecar; an older one is offered on a later start once the newer ones are
+gone. Recovered work remains
 unsaved until the user saves it, while saving a project, accepting a recovery,
 or explicitly discarding it removes the applicable recovery data. The user's
 project file is never overwritten by recovery and nothing is uploaded.

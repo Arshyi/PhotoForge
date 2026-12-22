@@ -10,8 +10,8 @@ promise: nothing here is claimed until a results page says it was run.
 
 ### Where it is
 
-**0.15.1 is the frozen published release.** **0.15.2 is an unreleased hardening candidate** on
-`release-0.15.2-hardening`, not a completed release or an expansion into Phase 16.
+**0.15.2 is the current pre-release**, published 2026-12-22 with partial native acceptance; it is
+not an expansion into Phase 16.
 [The 0.15.2 ledger](release-0-15-2.md) separates the passing code/build checks, completed
 machine-MSI lifecycle, partial native acceptance and still-pending work. Older phase pages
 below are historical records; their open findings must be rechecked against current code.
@@ -26,9 +26,8 @@ below are historical records; their open findings must be rechecked against curr
    A native block on 2026-10-15 found that the unsaved-changes question never appeared in the
    packaged app (`window.confirm` returns a Promise there); it is fixed in the page and the
    frozen candidate is superseded by a rebuild ([the ledger](release-0-15-2.md)).
-3. Reconcile results, artifact checksums and known limitations, then review/merge/tag/publish
-   only after the agreed acceptance scope is met. No signing identity or project licence is
-   invented; unsigned status and any explicit waivers remain visible.
+3. 0.15.2 was published on 2026-12-22 at the owner's decision with item 2 still open; the
+   release notes list the gaps. No signing identity or project licence is invented.
 4. Start 0.16 development with optional model import/provenance, checksum/path/resource
    boundaries and a bounded worker before adding semantic-mask/inpainting UI. Keep the
    deterministic editor and offline defaults independent of optional models.
@@ -38,7 +37,7 @@ below are historical records; their open findings must be rechecked against curr
 | Version | Theme | Notes |
 | --- | --- | --- |
 | 0.15.1 | Interoperability: PSD / PSB, TIFF, OpenEXR, SVG, metadata, clipboard, DNG picture handling | Published baseline, with documented fidelity/format limits |
-| 0.15.2 | Storage, installer safety and release acceptance | In progress; partial native acceptance is not a completed matrix |
+| 0.15.2 | Storage, installer safety and release acceptance | Published pre-release; partial native acceptance is not a completed matrix |
 | 0.16 | Local semantic selection, object understanding, inpainting and generative restoration | Models are packages the user supplies through the model manager, never in the installer or the repository |
 | 0.17 | GPU renderer parity and CPU/GPU scheduling | Only where measured to help (Phase 11 is the precedent) |
 | 0.18 | Colour, print, proofing and HDR, and the remaining professional gaps | Includes what Phase 15 recorded as not fixed (below) |
@@ -196,7 +195,8 @@ Version 0.6.0 adds deterministic curves, levels, point sampling, crop, straighte
 - `.photoforge` project format storing the tree rather than a flattened image
 - Full undo and redo for every layer operation, with gesture coalescing and no pixel snapshots
 - Copy-on-write pixel buffers shared between layers, bounded and released with history
-- Explicit editing target so painting into a mask cannot be mistaken for painting into pixels
+- Explicit editing target so painting into a mask cannot be mistaken for making a selection
+  (no tool paints pixels yet)
 - Existing Phase 1–7.1 behavior preserved: a plain single-layer document keeps the original render and export path
 - Editable curves and selective-colour adjustment layers, including a keyboard-operable curve editor
 - Bounded periodic local recovery snapshots with startup recovery and explicit discard
