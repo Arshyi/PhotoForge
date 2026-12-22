@@ -1,5 +1,8 @@
 # PhotoForge
 
+Development branch: **0.15.2 hardening**, not yet released. See
+[current implementation/verification status](docs/release-0-15-2.md).
+
 PhotoForge is a lightweight, privacy-first desktop photo restoration and enhancement tool. It opens and saves PNG, JPEG, WebP, TIFF, OpenEXR, SVG and Photoshop (PSD / PSB) files, and develops camera RAW (DNG), locally with a typed, non-destructive edit pipeline and never uploads photos.
 
 This repository contains the Phase 0 foundation through Phase 15: interoperability
@@ -168,8 +171,9 @@ the existing Phase 7 mask engine unchanged.
   than a flattened image
 - **Full undo and redo** for every layer operation, with slider drags and
   drag-and-drop reorders each collapsing into one logical step
-- **An explicit editing target** so painting into a mask can never be mistaken
-  for painting into pixels
+- **An explicit editing target** so painting a mask can never be mistaken for
+  making a selection. There is no pixel brush yet: brush and shape tools select,
+  or paint masks
 - **Current-layer sampling** for histogram, pixel inspection, and selection
   tools, with stale-document guards
 - **Mask-target shape and brush gestures** mapped through a pixel layer's

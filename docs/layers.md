@@ -232,10 +232,11 @@ exactly as they did in Phase 6 and 7.
 PhotoForge makes the target of the next brush stroke explicit. The Layers panel
 carries a three-way selector and a sentence stating what will change:
 
-- **Layer** — tools change the selected layer's pixels
+- **Layer** — the selected layer is the target. No tool paints pixels yet, so
+  brush and shape tools make a selection here, as they do under *Selection*, and
+  the panel says so
 - **Mask** — tools change the selected layer's mask (highlighted, because
-  painting into a mask when you meant pixels is the classic layer-editor
-  mistake)
+  painting into a mask when you meant to select is an easy mistake)
 - **Selection** — tools change the document selection and no layer
 
 The Mask target is only available when the selected layer has a mask, and
