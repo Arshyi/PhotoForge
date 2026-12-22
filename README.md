@@ -1,13 +1,17 @@
 # PhotoForge
 
+Current release: **0.15.3**, an unsigned Windows pre-release.
+[Windows downloads](https://github.com/Arshyi/PhotoForge/releases/tag/v0.15.3) ·
+[what was and was not checked](docs/release-0-15-3.md).
+
 PhotoForge is a lightweight, privacy-first desktop photo restoration and enhancement tool. It opens and saves PNG, JPEG, WebP, TIFF, OpenEXR, SVG and Photoshop (PSD / PSB) files, and develops camera RAW (DNG), locally with a typed, non-destructive edit pipeline and never uploads photos.
 
 This repository contains the Phase 0 foundation through Phase 15: interoperability
 (Photoshop, TIFF, OpenEXR, SVG, metadata, the clipboard and camera RAW), on top of
 Phase 14's extensibility, resource management, oversized images, safe automation and
-sandboxed plugin architecture. The current hardening version is **0.15.1**. See
-[0.15.1 checks and limitations](docs/release-0-15-1.md) and
-[Windows downloads](https://github.com/Arshyi/PhotoForge/releases/tag/v0.15.1),
+sandboxed plugin architecture. See [0.15.3 release notes](docs/release-notes-0-15-3.md),
+[0.15.2 release notes](docs/release-notes-0-15-2.md),
+[0.15.1 checks and limitations](docs/release-0-15-1.md),
 and [Phase 15 results](docs/phase-15-results.md) for the earlier verification ledger,
 packaged installers and what is not claimed, and [Phase 14 results](docs/phase-14-results.md) for
 the baseline before it; Phase 10 remains the precision and colour baseline, Phase 11 the
@@ -168,8 +172,9 @@ the existing Phase 7 mask engine unchanged.
   than a flattened image
 - **Full undo and redo** for every layer operation, with slider drags and
   drag-and-drop reorders each collapsing into one logical step
-- **An explicit editing target** so painting into a mask can never be mistaken
-  for painting into pixels
+- **An explicit editing target** so painting a mask can never be mistaken for
+  making a selection. There is no pixel brush yet: brush and shape tools select,
+  or paint masks
 - **Current-layer sampling** for histogram, pixel inspection, and selection
   tools, with stale-document guards
 - **Mask-target shape and brush gestures** mapped through a pixel layer's
