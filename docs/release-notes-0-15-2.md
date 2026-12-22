@@ -1,8 +1,8 @@
 # PhotoForge 0.15.2 — release notes
 
 PhotoForge 0.15.2 is an unsigned Windows pre-release: fixes for data loss and layer handling in
-the packaged window, and a safer MSI. **Testing of these exact files is limited; read "What was
-and was not checked" before relying on it.**
+the packaged window, and a safer MSI. **Installing and the main fixes were tested on these files;
+much else was not. Read "What was and was not checked" before relying on it.**
 
 ## Fixed since 0.15.1
 
@@ -30,27 +30,35 @@ downloads against the attached `SHA256SUMS.txt`.
 
 ## What was and was not checked
 
-Checked:
+Checked on these files, in Windows Sandbox (a clean, temporary copy of Windows 11):
+
+- **NSIS setup:** installs, opens from the Start menu and uninstalls; only a `diagnostics` folder
+  stays in `%LOCALAPPDATA%\PhotoForge`. Run over an installed 0.15.1, it upgrades it to 0.15.2.
+- **MSI:** installs to `Program Files`, opens from its Desktop shortcut and uninstalls. Run over
+  the 0.15.1 MSI, it refuses and leaves 0.15.1 in place.
+- **Portable ZIP:** extracts, opens and closes.
+- **In the portable executable:** dragging a layer reorders it and one Undo restores it; choosing
+  another picture over unsaved work asks first, and *Keep working* keeps the work; F5 keeps the
+  document.
+
+Also checked:
 
 - Hosted Windows CI: all five jobs passed on the source tree these files were built from plus
   documentation ([run 51000549213](https://github.com/Arshyi/PhotoForge/actions/runs/51000549213)).
   1,417 frontend tests passed locally on the same product source.
 - The MSI's policy tables pass, and the executable inside it matches the build.
-- The portable executable starts, loads its interface and closes. Nothing else was done with it.
-- Layer dragging and undo were confirmed with a real mouse in a built window of the same product
-  source, not in these files.
-- On an **earlier** 0.15.2 build only: MSI install and removal in Program Files, Windows scaling
-  125 / 150 / 175 %, the 760 x 560 minimum window, clipboard copy and paste, rectangle selection
-  with invert/undo/redo, mask from selection, project save/open and export through the real file
-  dialogs.
+- On an **earlier** 0.15.2 build only: Windows scaling 125 / 150 / 175 %, the 760 x 560 minimum
+  window, clipboard copy and paste, rectangle selection with invert/undo/redo, mask from
+  selection, project save/open and export through the real file dialogs.
 
 **Not checked:**
 
-- **Neither installer has been run from these files.** The NSIS installer has not been installed
-  from any 0.15.2 build.
-- None of the earlier native checks has been repeated on these files.
+- The installers' wizard pages and the administrator prompt: installs were run silently and
+  already elevated.
+- The SmartScreen warning: the tested files carried no downloaded-from-the-web mark.
+- The earlier-build checks above have not been repeated on these files.
 - PSD, EXR, SVG and TIFF through the native file dialogs; brush and lasso; workflows and batch;
-  200 % scaling; a second monitor; another user account; opening exports in third-party editors.
+  200 % scaling; a second monitor; opening exports in third-party editors.
 
 There is no project licence file. No neural model is bundled or downloaded. Known PSD, SVG, EXR
 and DNG limits are documented in the repository; see the
