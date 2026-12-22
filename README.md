@@ -1,16 +1,16 @@
 # PhotoForge
 
-Development branch: **0.15.2 hardening**, not yet released. See
-[current implementation/verification status](docs/release-0-15-2.md).
+Current release: **0.15.2**, an unsigned Windows pre-release.
+[Windows downloads](https://github.com/Arshyi/PhotoForge/releases/tag/v0.15.2) ·
+[what was and was not checked](docs/release-0-15-2.md).
 
 PhotoForge is a lightweight, privacy-first desktop photo restoration and enhancement tool. It opens and saves PNG, JPEG, WebP, TIFF, OpenEXR, SVG and Photoshop (PSD / PSB) files, and develops camera RAW (DNG), locally with a typed, non-destructive edit pipeline and never uploads photos.
 
 This repository contains the Phase 0 foundation through Phase 15: interoperability
 (Photoshop, TIFF, OpenEXR, SVG, metadata, the clipboard and camera RAW), on top of
 Phase 14's extensibility, resource management, oversized images, safe automation and
-sandboxed plugin architecture. The current hardening version is **0.15.1**. See
-[0.15.1 checks and limitations](docs/release-0-15-1.md) and
-[Windows downloads](https://github.com/Arshyi/PhotoForge/releases/tag/v0.15.1),
+sandboxed plugin architecture. See [0.15.2 release notes](docs/release-notes-0-15-2.md),
+[0.15.1 checks and limitations](docs/release-0-15-1.md),
 and [Phase 15 results](docs/phase-15-results.md) for the earlier verification ledger,
 packaged installers and what is not claimed, and [Phase 14 results](docs/phase-14-results.md) for
 the baseline before it; Phase 10 remains the precision and colour baseline, Phase 11 the

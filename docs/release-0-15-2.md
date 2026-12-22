@@ -1,7 +1,10 @@
-# PhotoForge 0.15.2 development — storage and installer hardening
+# PhotoForge 0.15.2 — storage and installer hardening
 
-Status: implementation/validation in progress on `release-0.15.2-hardening`.
-This is not a released version. The published 0.15.1 artifacts remain unchanged.
+Status: published 2026-12-22 as the unsigned pre-release `v0.15.2`, from candidate 3, after
+`release-0.15.2-hardening` was merged into `main` as `219aabf` (PR #12). It was published at the
+owner's decision with the acceptance gaps below still open; the sections that follow are the
+record as it was written during development. The published 0.15.1 artifacts remain unchanged.
+[Release notes](release-notes-0-15-2.md); hashes in [SHA256SUMS.txt](../SHA256SUMS.txt).
 
 ## Build storage
 
