@@ -93,7 +93,9 @@ the Canon sample has samples above its 15000 white level, they are still above
 Read from the file, never assumed:
 
 - CFA pattern (RGGB, BGGR, GRBG, GBRG), rejected if not a 2x2 Bayer block
-- Black level, per CFA position where the file gives one
+- Black level, per CFA position where the file gives one. A file that gives none but declares
+  `MaskedAreas` outside its active area has the level measured there, per position; one that
+  gives neither is developed with a black level of zero
 - White level
 - Bit depth (8, 10, 12, 14, 16)
 - Active area and the camera's default crop (applied to a whole development; see "The picture" below)

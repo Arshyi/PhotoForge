@@ -57,8 +57,9 @@ external-corpus, cross-application or physical-device acceptance.
   blend modes defined on 0 to 1 (they pass through; a source above white still counts as white);
   PSD import decoding channels it does not draw, and export's guard and copies; four gaps in the
   SVG round trip (isolation, colour names and `hsl()`, percentage lengths, `<title>`).
-* **RAW**: DefaultScale and non-square pixels are not applied; the masked photosites are not used to
-  measure the black level; only DNG is read. ([raw-development.md](raw-development.md))
+* **RAW**: DefaultScale and non-square pixels are not applied; only DNG is read. The black level is
+  measured on masked photosites only for a file that declares none, which no real camera file
+  checked here does. ([raw-development.md](raw-development.md))
 * **Packaged window**: the clipboard has been driven there
   ([Phase 15.10](phase-15-10-results.md)); the panel's controls and the window at other widths
   have been fixed and checked at 8 sizes and 4 device pixel ratios

@@ -437,6 +437,12 @@ exists yet. `docs/local-inference.md` on the model-store branch lists what 0.16 
 The two RAW limits in the roadmap ("DefaultScale and non-square pixels", "masked photosites")
 stay as written until those branches are merged and, for the first, until it is applied.
 
+**Correction, 2026-12-22 (found in review, before merging).** The `dng-masked-black-level` row
+above was wrong. `3b2d24b` read tag 50741, which is `MakerNoteSafety`, as `MaskedAreas` (50830),
+so it did nothing on a real file. Its tests and mutants passed because the test file builder wrote
+the same number. The merged version reads 50830, measures only when no `BlackLevel` is declared,
+and drops areas that overlap the active area.
+
 ## Executed native acceptance (partial)
 
 The frozen MSI candidate was built from `eed7238`, before subsequent evidence-only
