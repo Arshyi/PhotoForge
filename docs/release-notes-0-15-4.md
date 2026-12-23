@@ -60,6 +60,8 @@ Checked outside the Sandbox:
 - Rust tests including the real camera files (2,051), frontend tests (1,429), type checks and
   tooling tests passed.
 - The MSI's policy tables pass, and the program it installs matches the build.
+- Hosted Windows CI: all five jobs passed on the source these files were built from
+  ([run 51233952345](https://github.com/Arshyi/PhotoForge/actions/runs/51233952345)).
 
 **Not checked:**
 

@@ -9,7 +9,7 @@
 change is [#21](https://github.com/Arshyi/PhotoForge/pull/21). Notes for users:
 [release-notes-0-15-4.md](release-notes-0-15-4.md).
 
-**Status: prepared, not published.** No tag and no release exist yet.
+Published as the [v0.15.4 pre-release](https://github.com/Arshyi/PhotoForge/releases/tag/v0.15.4), unsigned.
 
 ## Files, built from `7243218`, 2026-12-22
 
@@ -34,8 +34,8 @@ registry entries, legacy migration "explicit uninstall required through 0.15.1".
 * Local: `svelte-check` 0 errors and 0 warnings; 1,429 frontend tests in 94 files passed with
   `--testTimeout=30000`; 30 tooling tests passed.
 * Clippy was not run locally; hosted CI runs it.
-* Hosted Windows CI: see [#21](https://github.com/Arshyi/PhotoForge/pull/21). It had not finished
-  when this was written.
+* Hosted Windows CI: all five jobs passed on `7243218`
+  ([run 51233952345](https://github.com/Arshyi/PhotoForge/actions/runs/51233952345)); the merge commit of #21 has the same tree.
 
 ## DNG black level in the built app
 
