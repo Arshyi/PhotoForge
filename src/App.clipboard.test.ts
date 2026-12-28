@@ -251,6 +251,18 @@ describe('pasting', () => {
     expect(calls('paste_clipboard_image')).toHaveLength(0);
   });
 
+  it('asks before letting go of a document that exists only here', async () => {
+    render(App);
+    await fireEvent.keyDown(window, { key: 'v', ctrlKey: true });
+    await screen.findByText(/Opened the 20 × 10 picture from the clipboard as a new document/);
+    // There is no file to go back to, so replacing it must ask.
+    await palette('new document from clipboard');
+    const question = await screen.findByRole('dialog', { name: 'Discard the changes to this document?' });
+    await fireEvent.click(within(question).getByRole('button', { name: 'Keep working' }));
+    await settle();
+    expect(calls('open_clipboard_image')).toHaveLength(1);
+  });
+
   it('offers “New document from clipboard” even with a document open', async () => {
     await openDocument();
     await palette('new document from clipboard');

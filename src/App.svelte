@@ -3187,6 +3187,8 @@
       if (!result.isCurrent || activeOpenRequest !== ownRequest) return;
       // No project path: Save asks where to put the PhotoForge project.
       installProject(result, null);
+      // The clipboard will not keep it, and there is no file: replacing or closing it must ask.
+      projectDirty = true;
       notify(`Opened the ${result.canvasWidth} × ${result.canvasHeight} picture from the clipboard as a new document.`);
     } catch (error) {
       notify(errorMessage(error), 'error');
