@@ -48,6 +48,13 @@ async fn run(plan: &Value) -> Result<(LayerDocument, LayerDocument), String> {
                 RgbaImage::from_pixel(4, 3, Rgba([9, 9, 9, 255])),
             )
             .unwrap();
+        // The buffer a model would have made from an 8 x 8 layer.
+        store
+            .register_with_id(
+                "px-processed",
+                RgbaImage::from_pixel(8, 8, Rgba([9, 9, 9, 255])),
+            )
+            .unwrap();
     }
     let steps: Vec<OperationCall> = plan["steps"]
         .as_array()

@@ -108,6 +108,18 @@ fn from_model_space(value: f32, descriptor: &ModelDescriptor) -> f32 {
     }
 }
 
+/// Where tiles start along one side: `step` apart, the last pulled back so that
+/// it ends at the edge.
+fn tile_origins(extent: u32, tile: u32, step: u32) -> Vec<u32> {
+    let mut origins = vec![0u32];
+    let mut origin = 0u32;
+    while origin + tile < extent {
+        origin = (origin + step).min(extent.saturating_sub(tile));
+        origins.push(origin);
+    }
+    origins
+}
+
 /// A tile's weight at a given distance into its overlap.
 ///
 /// A linear ramp across the overlap, so two neighbouring tiles sum to one
@@ -148,6 +160,18 @@ impl LoadedModel {
         cancel: Option<&AtomicBool>,
         max_working_bytes: u64,
     ) -> Result<FloatImage, AppError> {
+        self.run_image_reporting(image, cancel, max_working_bytes, &mut |_, _| {})
+    }
+
+    /// `run_image_within`, telling `progress` how many tiles are done out of how
+    /// many: once before the first tile and once after each.
+    pub fn run_image_reporting(
+        &self,
+        image: &FloatImage,
+        cancel: Option<&AtomicBool>,
+        max_working_bytes: u64,
+        progress: &mut dyn FnMut(u32, u32),
+    ) -> Result<FloatImage, AppError> {
         let descriptor = &self.descriptor;
         let (width, height) = image.dimensions();
         let scale = descriptor.scale;
@@ -167,10 +191,13 @@ impl LoadedModel {
         let mut weights = vec![0.0f32; (out_width as usize) * (out_height as usize)];
         let channels = descriptor.input_channels as usize;
 
-        let mut origin_y = 0u32;
-        loop {
-            let mut origin_x = 0u32;
-            loop {
+        let columns = tile_origins(width, tile, step);
+        let rows = tile_origins(height, tile, step);
+        let total = (columns.len() * rows.len()) as u32;
+        let mut done = 0u32;
+        progress(done, total);
+        for &origin_y in &rows {
+            for &origin_x in &columns {
                 check_cancel(cancel)?;
                 self.run_tile(
                     image,
@@ -182,15 +209,9 @@ impl LoadedModel {
                     out_height,
                     channels,
                 )?;
-                if origin_x + tile >= width {
-                    break;
-                }
-                origin_x = (origin_x + step).min(width.saturating_sub(tile));
+                done += 1;
+                progress(done, total);
             }
-            if origin_y + tile >= height {
-                break;
-            }
-            origin_y = (origin_y + step).min(height.saturating_sub(tile));
         }
 
         let mut out = FloatImage::blank(out_width, out_height, FloatRgba::TRANSPARENT)?;

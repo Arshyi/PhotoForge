@@ -82,6 +82,41 @@ pub fn insert_layer(
     Ok(())
 }
 
+/// Inserts `layer`, a processed copy of the pixel layer `below_id`, directly above it and
+/// gives it that layer's placement and look, so that with the original hidden the picture
+/// shows the processed pixels in exactly the original's place.
+///
+/// The copy must be the same size: the transform and the mask are in the original's pixels.
+/// Layers clipped to the original end up clipped to the copy, which is what stays visible.
+pub fn insert_processed_copy(
+    document: &mut LayerDocument,
+    mut layer: Layer,
+    below_id: &str,
+    size: (u32, u32),
+) -> Result<(), AppError> {
+    let below = document.find(below_id).ok_or_else(|| not_found(below_id))?;
+    match below.content {
+        LayerContent::Pixel { width, height, .. } if (width, height) == size => {}
+        _ => {
+            return Err(AppError::InvalidOperation(format!(
+                "{} is not a pixel layer of {} x {}, so this is not a copy of it",
+                below.name, size.0, size.1
+            )))
+        }
+    }
+    layer.transform = below.transform;
+    layer.mask = below.mask.clone();
+    layer.opacity = below.opacity;
+    layer.blend_mode = below.blend_mode;
+    layer.clipped = below.clipped;
+    let path = document
+        .path_to(below_id)
+        .ok_or_else(|| not_found(below_id))?;
+    let (position, parent_path) = path.split_last().ok_or_else(|| not_found(below_id))?;
+    let parent = parent_of(document, parent_path);
+    insert_layer(document, layer, parent.as_deref(), position + 1)
+}
+
 /// Removes a layer and its subtree. The selection is cleared if it was inside.
 pub fn remove_layer(document: &mut LayerDocument, id: &str) -> Result<(), AppError> {
     let removed_ids = subtree_ids(document.find(id).ok_or_else(|| not_found(id))?);

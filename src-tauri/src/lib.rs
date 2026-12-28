@@ -51,35 +51,55 @@ pub mod tiff;
 use application::AppState;
 use commands::{
     analyze_image, apply_operations_to_layer, apply_transaction, cancel_batch,
-    cancel_mask_operation, cancel_ollama_plan, clear_render_cache, color_range_selection,
-    compare_planners, compose_selection_masks, create_layer_mask, create_layer_pixels,
-    create_point_operation, default_render_cache_budget, develop_raw_layer,
+    cancel_inference_run, cancel_mask_operation, cancel_ollama_plan, clear_render_cache,
+    color_range_selection, compare_planners, compose_selection_masks, create_layer_mask,
+    create_layer_pixels, create_point_operation, default_render_cache_budget, develop_raw_layer,
     discard_recovery_snapshot, discover_models, document_plugin_status, export_developed_png16,
     export_image, export_layer_composite, export_macro, export_mask_file, export_mask_png,
     export_raw_layer_png16, export_with_profile, export_workflow, export_workspace_settings,
     flatten_layer_document, generate_edit_plan, generate_histogram, generate_ollama_plan,
     get_batch_status, get_component_diagnostics, get_component_snapshot, get_mask_progress,
     get_ollama_diagnostics, get_render_backend_mode, import_inference_model, import_layer_image,
-    import_macro, import_mask_file, import_mask_png, import_workflow, inference_status,
-    inspect_document_fonts, inspect_image_pixel, inspect_plugin_package, inspect_raw,
-    inspect_selection_mask, install_plugin_package, layer_document_revision,
+    import_macro, import_mask_file, import_mask_png, import_workflow, inference_run_progress,
+    inference_status, inspect_document_fonts, inspect_image_pixel, inspect_plugin_package,
+    inspect_raw, inspect_selection_mask, install_plugin_package, layer_document_revision,
     layer_mask_from_selection, layer_store_report, list_operations, list_plugins,
     list_recovery_snapshots, list_system_fonts, load_layer_project, magic_wand_selection,
-    measure_component_performance, merge_layer_pixels, open_image, open_raw_image, open_raw_layer,
-    plan_layer_workflow, plan_transaction, plugin_remembered_values, preview_batch_workflow,
-    rasterize_layer_transform, rasterize_selection, rasterize_semantic_layer,
-    raw_region_on_picture, refine_selection_mask, refresh_ollama_models, relink_raw_source,
-    remap_selection_masks, remember_plugin_values, remove_inference_model, remove_plugin,
-    remove_plugin_version, render_diagnostics, render_layer_composite, render_layer_thumbnail,
-    render_preview, restore_recovery_snapshot, retain_layer_pixels, run_plugin_command,
-    save_layer_project, scan_plugins, select_planner_provider, select_restoration_engine,
-    selection_from_layer_mask, set_plugin_enabled, set_plugin_grants, set_render_backend_mode,
-    set_render_cache_budget, start_batch_workflow, test_ollama_connection, test_plugin,
-    transform_selection_mask, update_component_configuration, validate_guided_plan,
-    validate_layer_document, validate_mask_snapshot, validate_ollama_json,
-    validate_plugin_manifest, validate_shortcut_bindings, validate_workflow_json,
-    validate_workspace_layout, verify_raw_source, write_recovery_snapshot,
+    measure_component_performance, merge_layer_pixels, open_image, open_inference_result,
+    open_raw_image, open_raw_layer, plan_layer_workflow, plan_transaction,
+    plugin_remembered_values, preview_batch_workflow, rasterize_layer_transform,
+    rasterize_selection, rasterize_semantic_layer, raw_region_on_picture, refine_selection_mask,
+    refresh_ollama_models, relink_raw_source, remap_selection_masks, remember_plugin_values,
+    remove_inference_model, remove_plugin, remove_plugin_version, render_diagnostics,
+    render_layer_composite, render_layer_thumbnail, render_preview, restore_recovery_snapshot,
+    retain_layer_pixels, run_inference_model, run_plugin_command, save_layer_project, scan_plugins,
+    select_planner_provider, select_restoration_engine, selection_from_layer_mask,
+    set_plugin_enabled, set_plugin_grants, set_render_backend_mode, set_render_cache_budget,
+    start_batch_workflow, test_ollama_connection, test_plugin, transform_selection_mask,
+    update_component_configuration, validate_guided_plan, validate_layer_document,
+    validate_mask_snapshot, validate_ollama_json, validate_plugin_manifest,
+    validate_shortcut_bindings, validate_workflow_json, validate_workspace_layout,
+    verify_raw_source, write_recovery_snapshot,
 };
+
+/// Registers the commands that install and run a local model, with the two that
+/// open a picture to run it on, so integration tests can drive a run through the
+/// real IPC boundary. The shipped binary registers them in `run`.
+#[doc(hidden)]
+pub fn register_inference_commands<R: tauri::Runtime>(
+    builder: tauri::Builder<R>,
+) -> tauri::Builder<R> {
+    builder.invoke_handler(tauri::generate_handler![
+        open_image,
+        import_layer_image,
+        import_inference_model,
+        inference_status,
+        run_inference_model,
+        open_inference_result,
+        inference_run_progress,
+        cancel_inference_run
+    ])
+}
 
 /// Registers the commands of the RAW flow — probe, preview, open (whole or as a
 /// region), develop, verify, relink — so integration tests can drive an oversized
@@ -240,6 +260,10 @@ pub fn run() {
             inference_status,
             import_inference_model,
             remove_inference_model,
+            run_inference_model,
+            open_inference_result,
+            inference_run_progress,
+            cancel_inference_run,
             get_render_backend_mode,
             set_render_backend_mode,
             clear_render_cache,

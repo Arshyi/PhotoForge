@@ -467,6 +467,8 @@ aside button:disabled, aside select:disabled, aside input:disabled { opacity: 0.
 .toast button { margin-left: auto; border: 0; color: var(--ink-faint); background: transparent; cursor: pointer; }
 
 .modal-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(5,7,5,0.76); backdrop-filter: blur(6px); }
+/* A question about losing work is asked over any window that is already open, Settings included. */
+.modal-backdrop.confirm-backdrop { z-index: 60; }
 .modal { position: relative; width: min(760px, 100%); max-width: none; max-height: calc(100vh - 40px); margin: 0; padding: 0; overflow: auto; border: 1px solid var(--line-strong); border-radius: 15px; color: var(--ink); background: var(--surface); box-shadow: 0 30px 100px rgba(0,0,0,0.6); }
 .modal-heading { display: flex; justify-content: space-between; align-items: flex-start; padding: 21px; border-bottom: 1px solid var(--line); }
 .modal-heading > div > span { color: var(--accent); font: 700 0.58rem/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }

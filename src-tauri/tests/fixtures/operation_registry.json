@@ -856,6 +856,14 @@
         },
         "name": "origin",
         "required": false
+      },
+      {
+        "description": "A pixel layer of the same size that the buffer is a processed copy of: the new layer goes directly above it, with its position, mask, opacity and blend mode. Absent, it goes on top.",
+        "kind": {
+          "kind": "selector"
+        },
+        "name": "over",
+        "required": false
       }
     ],
     "plannerSafe": false,

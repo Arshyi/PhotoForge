@@ -105,15 +105,40 @@ and so that a hostile or merely unlucky input fails closed:
   `run_image` refuses (`OutOfMemoryRisk`) above 4 GiB, because a failed allocation ends the
   process instead of returning an error. `run_image_within` takes a caller's own budget.
 
-What this does **not** include, and what 0.16 still needs before a model can be run from the
-interface: a run command that admits the job through the resource policy
-(`resources::acquire_job`) and passes its budget to `run_image_within`; cancellation and
-per-tile progress surfaced to the page, with the same stale-request guard the RAW commands use;
-registering the result as a layer buffer; and provenance in the Model Manager (it shows the
-licence, as "not stated" when empty, but neither asks for nor shows the `source` the descriptor
-can record). None of that is exercised against a production model, and none has been run in the
-packaged window.
+## Running a model
 
+**Settings → Diagnostics → Local inference models.** *Add a model…* takes an `.onnx` file on
+this machine and asks what the file cannot say: what the model does, its scale factor, its tile
+size and overlap, the colour and value range it expects, and where it came from and under what
+licence (both optional, shown as "not stated" when empty, and not checked).
+
+Each installed model can then be run on the selected pixel layer:
+
+- **Same size** (denoise, deblur, artifact removal, face restoration): the result is added as a
+  layer directly above the one it was made from, with that layer's position, mask, opacity and
+  blend mode, and the original is hidden. It is one undo step.
+- **Larger** (super resolution): placed in the old canvas the result would be shrunk back, so it
+  opens as a new, unsaved document of its own size. The usual question about unsaved changes is
+  asked before the run starts, not after it.
+
+While a model runs, a dialog shows the tiles done and has a *Cancel* button (or Escape); the run
+stops before its next tile, and a result that was finished anyway is dropped. One model runs at a time. The run is refused before the model file is
+read if the result or its working memory would not fit the resource budget, and a result is
+dropped if the document changed while it was being made.
+
+### Limits
+
+- The model must take and return three colour channels. **Segmentation and inpainting models can
+  be installed but not run**: one produces a mask and the other needs one.
+- The model is fed values from 0 to 1, so **highlights brighter than white in a linear float
+  layer are clipped** in the result. The original layer keeps them.
+- The model runs on the layer's own pixels, not on the picture with its adjustment layers,
+  mask or transform applied, and not on a selection.
+- tract is CPU only and runs one tile at a time, so a large picture with a large model is slow.
+- The model format does not describe itself. A wrong colour space or value range is not an
+  error anybody can detect: it gives a wrong-looking picture.
+- **No published model has been tested.** The runs that have been checked use small graphs the
+  tests author themselves.
 ## What PhotoForge will not do
 
 - **No downloads.** Not on first run, not on first use of a capability, not

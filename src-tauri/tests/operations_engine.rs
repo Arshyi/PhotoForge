@@ -1177,6 +1177,110 @@ async fn placing_pixels_checks_the_buffer_exists_and_is_the_size_claimed() {
 }
 
 #[tokio::test]
+async fn a_processed_copy_takes_its_layers_place_and_leaves_the_others_alone() {
+    let (state, mut document) = world(&["a", "b", "c"]);
+    let source = &mut document.layers[1];
+    source.opacity = 0.5;
+    source.blend_mode = photoforge_lib::layers::BlendMode::Multiply;
+    source.transform.translate_x = 3.0;
+    let pixel_id = state
+        .layers
+        .lock()
+        .unwrap()
+        .register(image::RgbaImage::from_pixel(
+            8,
+            8,
+            image::Rgba([9, 9, 9, 255]),
+        ))
+        .unwrap();
+
+    let result = run(
+        &state,
+        request(
+            &document,
+            vec![
+                call(
+                    "core.layer.place_pixels",
+                    json!({"pixelId": pixel_id, "width": 8, "height": 8, "over": id("b")}),
+                ),
+                call(
+                    "core.layer.set_visible",
+                    json!({"selector": id("b"), "visible": false}),
+                ),
+            ],
+        ),
+    )
+    .await
+    .unwrap();
+
+    let new_id = result.last_created.clone().unwrap();
+    assert_eq!(
+        order(&result.document),
+        vec!["a".to_string(), "b".into(), new_id.clone(), "c".into()],
+        "directly above the layer it is a copy of, not on top"
+    );
+    let copy = result.document.find(&new_id).unwrap();
+    assert_eq!(copy.opacity, 0.5);
+    assert_eq!(copy.blend_mode, photoforge_lib::layers::BlendMode::Multiply);
+    assert_eq!(copy.transform.translate_x, 3.0);
+    assert!(copy.visible);
+    assert!(!result.document.find("b").unwrap().visible);
+}
+
+#[tokio::test]
+async fn a_processed_copy_must_be_the_size_of_its_layer() {
+    let (state, document) = world(&["a"]);
+    let larger = state
+        .layers
+        .lock()
+        .unwrap()
+        .register(image::RgbaImage::from_pixel(
+            16,
+            16,
+            image::Rgba([9, 9, 9, 255]),
+        ))
+        .unwrap();
+    let error = run(
+        &state,
+        request(
+            &document,
+            vec![call(
+                "core.layer.place_pixels",
+                json!({"pixelId": larger, "width": 16, "height": 16, "over": id("a")}),
+            )],
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("not a pixel layer of 16 x 16"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_processed_copy_cannot_be_of_a_layer_nothing_has_made() {
+    let (state, document) = world(&["a"]);
+    let pixel_id = document.find("a").unwrap().pixel_id().unwrap().to_string();
+    let error = run(
+        &state,
+        request(
+            &document,
+            vec![call(
+                "core.layer.place_pixels",
+                json!({"pixelId": pixel_id, "width": 8, "height": 8, "over": {"type": "last_created"}}),
+            )],
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("earlier step created"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn only_a_person_may_place_pixels() {
     let (state, document) = world(&["a"]);
     let pixel_id = document.find("a").unwrap().pixel_id().unwrap().to_string();

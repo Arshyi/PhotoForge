@@ -37,7 +37,7 @@ use super::model::{
 use super::registry::{LockPolicy, Operation, OperationKind};
 use super::structure::{
     duplicate_layer, ensure_subtree_unlocked, ensure_unlocked, group_layers, insert_layer,
-    new_layer, remove_layer, reset_transform, ungroup_layer, update,
+    insert_processed_copy, new_layer, remove_layer, reset_transform, ungroup_layer, update,
 };
 use super::support::{document_revision, Clock, IdSource, RandomIds, SequenceIds, SystemClock};
 use crate::application::AppState;
@@ -1083,8 +1083,16 @@ async fn run_step(tx: &mut Tx<'_>, operation: &Operation) -> Result<Outcome, App
             );
             layer.raw = p.raw.clone();
             layer.origin = p.origin.clone();
-            let top = tx.document.layers.len();
-            insert_layer(&mut tx.document, layer, None, top)?;
+            match &p.over {
+                None => {
+                    let top = tx.document.layers.len();
+                    insert_layer(&mut tx.document, layer, None, top)?;
+                }
+                Some(selector) => {
+                    let below = tx.resolve(selector)?;
+                    insert_processed_copy(&mut tx.document, layer, &below, held)?;
+                }
+            }
             tx.created(&id, &mut outcome);
         }
     }

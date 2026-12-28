@@ -30,7 +30,10 @@ below are historical records; their open findings must be rechecked against curr
    release notes list the gaps. No signing identity or project licence is invented.
 4. Start 0.16 development with optional model import/provenance, checksum/path/resource
    boundaries and a bounded worker before adding semantic-mask/inpainting UI. Keep the
-   deterministic editor and offline defaults independent of optional models.
+   deterministic editor and offline defaults independent of optional models. This first
+   part is in place: a model is added and run from the app, under the resource budget,
+   with progress and cancel ([local inference](local-inference.md)). Still to do before
+   0.16: a run of a published model, then masks from segmentation and inpainting.
 
 ### The sequence
 

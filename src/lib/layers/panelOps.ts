@@ -88,6 +88,20 @@ export function placeImage(imported: LayerPixelsResult): PanelPlan {
   });
 }
 
+/** A processed copy takes its layer's place: the same position and look, the original kept but hidden. */
+export function placeProcessed(result: LayerPixelsResult, source: Layer, name: string): PanelPlan {
+  return {
+    label: 'Run model',
+    steps: [
+      {
+        op: 'core.layer.place_pixels',
+        params: { pixelId: result.pixelId, width: result.width, height: result.height, name, over: byId(source.id) }
+      },
+      { op: 'core.layer.set_visible', params: { selector: byId(source.id), visible: false } }
+    ]
+  };
+}
+
 export function addAdjustment(operation: BaseEditOperation, name: string): PanelPlan {
   return plan('New adjustment layer', 'core.layer.add_adjustment', { operation, name });
 }

@@ -10,6 +10,9 @@
   import DiagnosticsSettings from './lib/components/DiagnosticsSettings.svelte';
   import ResourceSettings from './lib/components/ResourceSettings.svelte';
   import ModelManager from './lib/components/ModelManager.svelte';
+  import ModelRunDialog from './lib/components/ModelRunDialog.svelte';
+  import { cancelRun, openModelResult, runModel, runProgress } from './lib/inference';
+  import type { InferenceModel } from './lib/types/editor';
   import GuidedEditPanel from './lib/components/GuidedEditPanel.svelte';
   import LocalAiPrivacy from './lib/components/LocalAiPrivacy.svelte';
   import ProfessionalWorkspace from './lib/components/ProfessionalWorkspace.svelte';
@@ -453,6 +456,8 @@
   let editTarget: EditTarget = 'layer';
   let adjustmentTarget: AdjustmentTarget = 'document';
   let layerBusy = false;
+  /** The local model running now, for its progress dialog. */
+  let modelRun: { name: string; tilesDone: number; tilesTotal: number; cancelling: boolean } | null = null;
   /**
    * How many Layers-panel edits are with the engine right now. Panel edits queue behind one another
    * (a quick second click is applied after the first, not refused); every other kind of change
@@ -520,6 +525,11 @@
   $: selectionPanelHistory = selectionPanelHistoryAvailability(historyEvents, redoEvents);
   $: geometryMutationBusy = geometryTransactionRunning || Boolean(pendingGeometryCommit);
   $: fileMutationBusy = opening || exporting || layerBusy || recoveryBusy || engineInFlight > 0;
+  $: modelRunBlocked = !layerDocument
+    ? 'Open a picture first.'
+    : activeLayerOf(layerDocument)?.content.type !== 'pixel'
+      ? 'Select a pixel layer first.'
+      : '';
   // Once nothing is busy, a later close request deserves its own warning
   // rather than inheriting permission from an operation that has since ended.
   $: if (!fileMutationBusy && closeWarned) closeWarned = false;
@@ -599,7 +609,8 @@
     getCurrentWebview()
       .onDragDropEvent((event) => {
         if (event.payload.type === 'drop' && event.payload.paths[0]) {
-          void loadPath(event.payload.paths[0]);
+          if (modelRun) notify('A model is running. Wait for it or cancel it first.', 'error');
+          else void loadPath(event.payload.paths[0]);
         }
       })
       .then((cleanup) => (unlisten = cleanup))
@@ -608,6 +619,12 @@
     void refreshPlugins();
 
     const handleKeys = (event: KeyboardEvent) => {
+      // A running model owns the keyboard: Escape cancels it, nothing else runs.
+      if (modelRun) {
+        if (event.key === 'Escape') cancelModelRun();
+        event.preventDefault();
+        return;
+      }
       // The discard question owns the keyboard: Escape keeps the work, nothing else runs.
       if (discardPrompt) {
         if (event.key === 'Escape') {
@@ -4458,6 +4475,92 @@
     finally { layerBusy = false; }
   }
 
+  function cancelModelRun() {
+    if (!modelRun || modelRun.cancelling) return;
+    modelRun = { ...modelRun, cancelling: true };
+    void cancelRun().catch((error) => notify(errorMessage(error), 'error'));
+  }
+
+  /**
+   * Runs an installed model on the selected pixel layer. A result of the same size takes the layer's
+   * place, with the original kept hidden under it, as one undo step. A larger one cannot sit in this
+   * canvas without being shrunk back, so it opens as a new document.
+   */
+  async function runModelOnLayer(model: InferenceModel) {
+    if (!layerDocument || !allowWorkspaceMutation()) return;
+    const source = activeLayerOf(layerDocument);
+    if (!source || source.content.type !== 'pixel') {
+      notify('Select a pixel layer first.', 'error');
+      return;
+    }
+    const pixelId = source.content.pixelId;
+    const upscale = model.scale > 1;
+    // Settings goes first: it is drawn over the question below, and over the run's progress.
+    await closeSettings();
+    // A larger result replaces the document, so ask before the run rather than after it.
+    if (upscale && !(await confirmDiscardChanges())) return;
+    if (!allowWorkspaceMutation()) return;
+    cancelTransformGesture();
+    const ownDocument = documentId;
+    const ownRevision = layerRevision;
+    let processed: Awaited<ReturnType<typeof runModel>> | null = null;
+    let cancelledTooLate = false;
+    modelRun = { name: model.name, tilesDone: 0, tilesTotal: 0, cancelling: false };
+    if (upscale) opening = true;
+    else layerBusy = true;
+    const poll = window.setInterval(() => {
+      void runProgress()
+        .then((progress) => {
+          if (modelRun && progress.running) {
+            modelRun = { ...modelRun, tilesDone: progress.tilesDone, tilesTotal: progress.tilesTotal };
+          }
+        })
+        .catch(() => undefined);
+    }, 250);
+    try {
+      if (upscale) {
+        const ownRequest = ++requestId;
+        activeOpenRequest = ownRequest;
+        const result = await openModelResult(
+          model.id, pixelId, ownDocument, `${source.name} (${model.scale}x)`, ownRequest
+        );
+        if (!result.isCurrent || activeOpenRequest !== ownRequest) return;
+        installProject(result, null);
+        // Unlike an opened file, the result exists only here: replacing or closing it must ask.
+        projectDirty = true;
+        notify(`Opened the ${result.canvasWidth} × ${result.canvasHeight} result as a new document.`);
+      } else {
+        processed = await runModel(model.id, pixelId, ownDocument);
+        // Cancel can arrive during the last tile, when there is no next one to stop before.
+        cancelledTooLate = Boolean(modelRun?.cancelling);
+      }
+    } catch (error) {
+      if (modelRun?.cancelling) notify('The model run was cancelled.');
+      else notify(errorMessage(error), 'error');
+    } finally {
+      window.clearInterval(poll);
+      modelRun = null;
+      if (upscale) opening = false;
+      else layerBusy = false;
+      if (previewQueued) void drainPreviewQueue();
+    }
+    if (!processed) return;
+    const result = processed;
+    if (cancelledTooLate) {
+      notify('The model run was cancelled.');
+      void releaseUnreferencedPixels();
+      return;
+    }
+    if (documentId !== ownDocument || layerRevision !== ownRevision) {
+      notify('The document changed while the model was running, so its result was not added.', 'error');
+      void releaseUnreferencedPixels();
+      return;
+    }
+    const placed = await runPanelPlan(() => panel.placeProcessed(result, source, `${source.name} (${model.name})`));
+    if (placed) notify(`Added the result of ${model.name}. The original layer is hidden beneath it.`);
+    else void releaseUnreferencedPixels();
+  }
+
   const percent = (value: number) => `${Math.round(value * 100)}%`;
 
   async function openSettings() {
@@ -5066,7 +5169,7 @@
 {/if}
 
 {#if closePrompt}
-  <div class="modal-backdrop" role="presentation">
+  <div class="modal-backdrop confirm-backdrop" role="presentation">
     <dialog open class="modal close-modal" aria-labelledby="close-prompt-title">
       <div class="modal-heading">
         <div>
@@ -5096,8 +5199,12 @@
   </div>
 {/if}
 
+{#if modelRun}
+  <ModelRunDialog {...modelRun} on:cancel={cancelModelRun} />
+{/if}
+
 {#if discardPrompt}
-  <div class="modal-backdrop" role="presentation">
+  <div class="modal-backdrop confirm-backdrop" role="presentation">
     <dialog open class="modal close-modal" aria-labelledby="discard-prompt-title">
       <div class="modal-heading">
         <div>
@@ -5299,7 +5406,7 @@
         <ComponentsSettings />
       {:else if settingsPage === 'diagnostics'}
         <DiagnosticsSettings />
-        <ModelManager />
+        <ModelManager runBlocked={modelRunBlocked} onrun={runModelOnLayer} />
       {:else}
         <LocalAiPrivacy />
       {/if}

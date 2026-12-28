@@ -783,6 +783,14 @@ impl OperationKind {
                             false,
                             "The larger file the buffer is a region or reduced copy of, if it is.",
                         ),
+                        param(
+                            "over",
+                            ParamKind::Selector,
+                            false,
+                            "A pixel layer of the same size that the buffer is a processed copy of: \
+                             the new layer goes directly above it, with its position, mask, opacity \
+                             and blend mode. Absent, it goes on top.",
+                        ),
                     ],
                 )
             },
@@ -942,6 +950,9 @@ pub struct PlacePixelsParams {
     pub raw: Option<crate::raw::RawLayerSource>,
     #[serde(default)]
     pub origin: Option<Box<crate::source::SourceOrigin>>,
+    /// The pixel layer this buffer is a processed copy of.
+    #[serde(default)]
+    pub over: Option<LayerSelector>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1123,8 +1134,8 @@ impl Operation {
             | Self::AddAdjustment(_)
             | Self::AddPixel(_)
             | Self::AddPluginAdjustment(_)
-            | Self::PlacePixels(_)
             | Self::Flatten => Vec::new(),
+            Self::PlacePixels(p) => p.over.iter().collect(),
         }
     }
 }
