@@ -27,7 +27,10 @@ pub use editor::{
     analyze_image, export_developed_png16, export_image, open_image, open_image_selection,
     open_raw_image, render_preview, OpenRawImageResult, SelectionRequest,
 };
-pub use inference::{import_inference_model, inference_status, remove_inference_model};
+pub use inference::{
+    cancel_inference_run, import_inference_model, inference_run_progress, inference_status,
+    remove_inference_model, run_inference_model,
+};
 pub use layers::register_layer_commands;
 pub use layers::{
     apply_operations_to_layer, create_blank_layer_document, create_layer_mask, create_layer_pixels,
@@ -35,9 +38,10 @@ pub use layers::{
     export_svg_document, flatten_layer_document, import_exr_document, import_layer_image,
     import_psd_document, import_svg_document, import_tiff_document, layer_mask_from_selection,
     layer_store_report, list_recovery_snapshots, load_layer_project, merge_layer_pixels,
-    open_clipboard_image, plan_layer_workflow, rasterize_layer_transform, render_layer_composite,
-    render_layer_thumbnail, restore_recovery_snapshot, retain_layer_pixels, save_layer_project,
-    selection_from_layer_mask, validate_layer_document, write_recovery_snapshot,
+    open_clipboard_image, open_inference_result, plan_layer_workflow, rasterize_layer_transform,
+    render_layer_composite, render_layer_thumbnail, restore_recovery_snapshot, retain_layer_pixels,
+    save_layer_project, selection_from_layer_mask, validate_layer_document,
+    write_recovery_snapshot,
 };
 pub use mask::{
     cancel_mask_operation, color_range_selection, compose_selection_masks, export_mask_file,

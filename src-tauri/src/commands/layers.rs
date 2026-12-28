@@ -100,7 +100,7 @@ pub struct LayerTransformRequest {
     pub layer_id: String,
 }
 
-fn session_document_id(state: &AppState) -> Result<u64, AppError> {
+pub(super) fn session_document_id(state: &AppState) -> Result<u64, AppError> {
     let session = state
         .session
         .lock()
@@ -1463,6 +1463,84 @@ pub async fn open_clipboard_image(
     })
     .await
     .map_err(|_| AppError::ProcessingFailure("clipboard worker stopped".into()))??;
+    prepared.result.is_current = request.commit(prepared.source, prepared.store)?;
+    if !prepared.result.is_current {
+        prepared.result.original_preview_data_url.clear();
+        prepared.result.preview_data_url.clear();
+    }
+    prepared.result.processing_time_ms = started.elapsed().as_secs_f64() * 1_000.0;
+    Ok(prepared.result)
+}
+
+/// Runs a model over a layer's pixels and opens the result as a new, unsaved
+/// document of the result's own size. This is how an upscaled picture keeps the
+/// pixels the model made: a layer in the old canvas would be shrunk back.
+#[tauri::command]
+pub async fn open_inference_result(
+    model_id: String,
+    pixel_id: String,
+    document_id: u64,
+    name: String,
+    request_id: u64,
+    state: State<'_, AppState>,
+) -> Result<ProjectLoadResult, AppError> {
+    let started = Instant::now();
+    let name: String = name.chars().take(120).collect();
+    let output = super::inference::run_on_buffer(&state, model_id, &pixel_id, document_id).await?;
+    // Claimed only now: until the run has succeeded the open document stays as it is.
+    let request = super::editor::OpenRequest::begin(&state, request_id)?;
+    let mut prepared = tauri::async_runtime::spawn_blocking(move || {
+        let _job = crate::resources::acquire_job(None)?;
+        let (width, height) = output.dimensions();
+        let now = crate::operations::support::Clock::now(&crate::operations::support::SystemClock);
+        let mut document = LayerDocument::new(width, height);
+        let (mut pixels, mut linear_pixels) = (Vec::new(), Vec::new());
+        match output {
+            PixelBuffer::EncodedSrgba8(image) => {
+                document.precision = crate::pixel::DocumentPrecision::LegacySrgb8;
+                pixels.push(("px1".to_string(), Arc::unwrap_or_clone(image)));
+            }
+            PixelBuffer::LinearRgbaF32(image) => {
+                document.precision = crate::pixel::DocumentPrecision::LinearSrgbF32;
+                linear_pixels.push(("px1".to_string(), Arc::unwrap_or_clone(image)));
+            }
+        }
+        let layer = crate::operations::structure::new_layer(
+            "l1",
+            &name,
+            crate::layers::LayerContent::Pixel {
+                pixel_id: "px1".to_string(),
+                width,
+                height,
+            },
+            &now,
+        );
+        document.active_layer_id = Some(layer.id.clone());
+        document.layers.push(layer);
+        let loaded = LoadedProject {
+            document,
+            document_operations: Vec::new(),
+            pixels,
+            linear_pixels,
+            application_version: env!("CARGO_PKG_VERSION").into(),
+            created_at: now.clone(),
+            modified_at: now,
+            source_metadata: None,
+        };
+        // An empty path denotes an unsaved source, not a real input file.
+        let mut prepared = prepare_project(loaded, PathBuf::new(), request_id)?;
+        prepared.source.metadata.filename = name.clone();
+        prepared.result.metadata.filename = name;
+        prepared.source.metadata.format = "Model result".into();
+        prepared.result.metadata.format = "Model result".into();
+        Ok::<_, AppError>(prepared)
+    })
+    .await
+    .map_err(|_| AppError::ProcessingFailure("the model worker stopped".into()))??;
+    // Cancel pressed during the last tile or while the preview was made: open nothing.
+    if state.model_run.cancel_requested() {
+        return Err(AppError::RenderCancelled);
+    }
     prepared.result.is_current = request.commit(prepared.source, prepared.store)?;
     if !prepared.result.is_current {
         prepared.result.original_preview_data_url.clear();

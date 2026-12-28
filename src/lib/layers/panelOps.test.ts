@@ -34,6 +34,7 @@ const everyPlan: Array<[string, panel.PanelPlan]> = [
   ['new pixel layer', panel.addPixelLayer()],
   ['place an image', panel.placeImage(placed)],
   ['place a camera file', panel.placeImage({ ...placed, filename: null, raw: { reference: { filename: 'a.dng' } } as never })],
+  ['run a model', panel.placeProcessed(placed, pixel, 'Sky (denoised)')],
   ['new adjustment', panel.addAdjustment(contrast, 'Punch')],
   ['change an adjustment', panel.updateAdjustment(pixel.id, contrast, 'adjustment:contrast:amount')],
   ['duplicate', panel.duplicateLayer(pixel.id)],
@@ -74,7 +75,7 @@ describe('every panel action asks for operations the registry has', () => {
     expect(userOnly).toEqual(['core.layer.place_pixels']);
     for (const [, plan] of everyPlan) {
       for (const step of plan.steps) {
-        if (userOnly.includes(step.op)) expect(plan.label).toBe('Place image as layer');
+        if (userOnly.includes(step.op)) expect(['Place image as layer', 'Run model']).toContain(plan.label);
       }
     }
   });
@@ -225,7 +226,8 @@ describe('the plans are accepted by the real engine', () => {
     ['disable mask', panel.toggleMask(layer('m'))],
     ['invert mask', panel.invertMask(layer('m'))],
     ['delete mask', panel.removeMask('m')],
-    ['place an image', panel.placeImage({ pixelId: 'px-placed', width: 4, height: 3, filename: 'photo.png' })]
+    ['place an image', panel.placeImage({ pixelId: 'px-placed', width: 4, height: 3, filename: 'photo.png' })],
+    ['run a model', panel.placeProcessed({ pixelId: 'px-processed', width: 8, height: 8, filename: null }, layer('a'), 'a (model)')]
   ] as const;
 
   const snapshot = entries.map(([name, plan]) => ({ name, document: doc, label: plan.label, steps: plan.steps }));

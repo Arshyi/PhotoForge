@@ -33,7 +33,8 @@ tensor shapes and those shapes drive allocation.
 | Tile overlap | Less than half the tile size |
 | Scale factor | 1 to 8, and only a super-resolution model may exceed 1 |
 | Channels in / out | 1 to 4 |
-| Identifier, name, licence, source | 1 to 200 characters |
+| Identifier, name, version, architecture | 1 to 200 characters |
+| Licence, source | Up to 200 characters; may be left empty |
 | Installed models | 64 |
 
 Identifiers may contain only letters, digits, dash, underscore and dot, and may

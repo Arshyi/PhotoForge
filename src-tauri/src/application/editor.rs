@@ -25,6 +25,8 @@ pub struct AppState {
     /// almost all of them; an empty registry is a supported state, not an
     /// error, and constructing it touches no disk.
     pub models: Arc<crate::inference::ModelRegistry>,
+    /// The model run in progress, if any: its progress and its cancel flag.
+    pub model_run: Arc<crate::inference::run::RunState>,
     pub components: Mutex<ComponentRegistry>,
     pub ollama_diagnostics: Mutex<OllamaDiagnostics>,
     pub latest_open_request: AtomicU64,
@@ -65,6 +67,7 @@ impl Default for AppState {
             layers: Mutex::new(LayerPixelStore::default()),
             render_cache: Arc::new(TileCache::from_environment()),
             models: Arc::new(crate::inference::ModelRegistry::default()),
+            model_run: Arc::default(),
             components: Mutex::new(components),
             ollama_diagnostics: Mutex::new(OllamaDiagnostics::default()),
             latest_open_request: AtomicU64::new(0),

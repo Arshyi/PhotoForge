@@ -124,6 +124,45 @@ pub fn scale_and_offset(width: i64, height: i64, scale: f32, offset: f32) -> Vec
     wrap(graph)
 }
 
+/// A model that makes the picture `factor` times larger by repeating each pixel, so a real
+/// upscale can be run: a transposed convolution with one all-ones kernel per channel.
+pub fn nearest_upscale(width: i64, height: i64, factor: i64) -> Vec<u8> {
+    // `AttributeProto`: name 1, i 3, ints 8, type 20 (INT is 2, INTS is 7).
+    fn attribute(name: &str, values: &[i64], single: bool) -> Vec<u8> {
+        let mut attribute = Vec::new();
+        pb::string_field(&mut attribute, 1, name);
+        for value in values {
+            pb::int_field(&mut attribute, if single { 3 } else { 8 }, *value);
+        }
+        pb::int_field(&mut attribute, 20, if single { 2 } else { 7 });
+        attribute
+    }
+    let mut convolution = node("ConvTranspose", "upscale", &["x", "w"], &["y"]);
+    for field in [
+        attribute("group", &[3], true),
+        attribute("kernel_shape", &[factor, factor], false),
+        attribute("strides", &[factor, factor], false),
+    ] {
+        pb::bytes_field(&mut convolution, 5, &field);
+    }
+    let ones = vec![1.0f32; (3 * factor * factor) as usize];
+    let mut graph = Vec::new();
+    pb::bytes_field(&mut graph, 1, &convolution);
+    pb::string_field(&mut graph, 2, "photoforge-nearest-upscale");
+    pb::bytes_field(
+        &mut graph,
+        5,
+        &initializer("w", &[3, 1, factor, factor], &ones),
+    );
+    pb::bytes_field(&mut graph, 11, &value_info("x", &[1, 3, height, width]));
+    pb::bytes_field(
+        &mut graph,
+        12,
+        &value_info("y", &[1, 3, height * factor, width * factor]),
+    );
+    wrap(graph)
+}
+
 /// A model whose declared output channel count disagrees with what it produces.
 ///
 /// Used to check the runtime refuses a model that does not match its

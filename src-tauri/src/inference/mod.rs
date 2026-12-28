@@ -20,6 +20,7 @@
 pub mod model;
 #[cfg(any(test, feature = "inference"))]
 pub mod onnx_fixture;
+pub mod run;
 #[cfg(feature = "inference")]
 pub mod runtime;
 
@@ -216,6 +217,15 @@ impl ModelRegistry {
                         false,
                         "No model for this capability is installed. Import one in the Model \
                          Manager; PhotoForge never downloads models."
+                            .to_string(),
+                    )
+                } else if matches!(
+                    capability,
+                    Capability::Segmentation | Capability::Inpainting
+                ) {
+                    (
+                        false,
+                        "A model of this kind can be installed, but PhotoForge cannot run it yet."
                             .to_string(),
                     )
                 } else {
@@ -526,6 +536,24 @@ mod tests {
             .unwrap();
         assert_eq!(super_resolution.models, vec!["upscale-2x".to_string()]);
         assert_eq!(super_resolution.available, runtime_compiled());
+    }
+
+    #[test]
+    fn a_kind_of_model_that_cannot_be_run_is_not_called_available() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = model_file(folder.path(), "seg.source.onnx");
+        let registry = ModelRegistry::new(folder.path().join("store"));
+        let mut claimed = descriptor("seg", Capability::Segmentation);
+        claimed.scale = 1;
+        registry.import(&source, claimed).expect("import");
+        let segmentation = registry
+            .status()
+            .capabilities
+            .into_iter()
+            .find(|c| c.capability == Capability::Segmentation)
+            .unwrap();
+        assert!(!segmentation.available);
+        assert_eq!(segmentation.models, vec!["seg".to_string()]);
     }
 
     #[test]

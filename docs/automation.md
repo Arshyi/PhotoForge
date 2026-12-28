@@ -39,6 +39,9 @@ One of them, `core.layer.place_pixels`, is **user-only**: it names a pixel buffe
 session already holds (a placed image), which a macro, a plugin or a planner has no
 business doing. The engine refuses it for any other origin, a plugin manifest that
 names it is refused when it is installed, and the macro editor does not offer it.
+Its optional `over` names a pixel layer of the same size that the buffer is a processed
+copy of (what running a local model produces): the new layer then goes directly above
+it with the same position, mask, opacity and blend mode instead of on top.
 
 Each has an id in the `core.` namespace, a version, a title, a summary, **typed
 parameters**, whether it changes pixels, how it treats locked layers, whether a planner

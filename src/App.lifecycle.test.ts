@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import App from './App.svelte';
@@ -327,6 +328,20 @@ describe('App document lifecycle', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Discard the changes to this document?' })).toBeNull());
     expect(calls('open_image')).toHaveLength(opened);
     expect(screen.getByAltText('Edited preview of fixture.png')).toBeTruthy();
+  });
+
+  it('draws the question above the Settings window, which may be open when it is asked', async () => {
+    render(App);
+    await makeUnsavedEdit();
+    await chooseAnotherFile();
+    const heading = await screen.findByRole('heading', { name: 'Discard the changes to this document?' });
+    expect(heading.closest('.modal-backdrop')?.classList).toContain('confirm-backdrop');
+    // jsdom does not lay anything out, so the stacking order is read from the stylesheet.
+    const css = readFileSync('src/styles.css', 'utf8');
+    const depth = (selector: RegExp) => Number(css.match(selector)?.[1]);
+    expect(depth(/\.modal-backdrop\.confirm-backdrop \{[^}]*z-index: (\d+)/)).toBeGreaterThan(
+      depth(/\n\.modal-backdrop \{[^}]*z-index: (\d+)/)
+    );
   });
 
   it('replaces the unsaved work only after "Discard and continue"', async () => {
