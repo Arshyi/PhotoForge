@@ -46,14 +46,15 @@ Python — written to a file, imported through PhotoForge's own import path, and
 run over a whole image through the tiling code. It reproduces the graph's
 arithmetic exactly.
 
-**No production model has been tested**, because none ships and none is
-downloaded. The capabilities below are architecturally supported; whether a
+**One published model has been tried**, a 4x upscaler
+([results below](#a-published-model-tried)). None ships and the application
+downloads none. The other capabilities are architecturally supported; whether a
 particular published model works is a question only its user can answer by
 importing it.
 
 | Capability | Architecture | Model shipped | Tested with a production model |
 | --- | --- | --- | --- |
-| Super resolution | Supported, integer scale from the descriptor | No | No |
+| Super resolution | Supported, integer scale from the descriptor | No | One, [below](#a-published-model-tried) |
 | Denoise | Supported | No | No |
 | Deblur | Supported | No | No |
 | Artifact removal | Supported | No | No |
@@ -137,8 +138,54 @@ dropped if the document changed while it was being made.
 - tract is CPU only and runs one tile at a time, so a large picture with a large model is slow.
 - The model format does not describe itself. A wrong colour space or value range is not an
   error anybody can detect: it gives a wrong-looking picture.
-- **No published model has been tested.** The runs that have been checked use small graphs the
-  tests author themselves.
+- A picture smaller than the tile is padded by repeating its last row and column. With the model
+  tried below this left blocky artefacts along the right and bottom edges. A picture at least as
+  large as the tile on both sides is not padded.
+- **One published model has been run.** The automated tests use small graphs they author
+  themselves, and no result has been compared with another runtime.
+
+### A published model, tried
+
+On 2026-12-29 a release build of `main` (f4c33ea) ran `realesr-general-x4v3`, the small
+general-purpose upscaler from [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)
+(BSD-3-Clause). The ONNX file is a third-party conversion from
+[jonathanst29/tinier-upscale-models](https://huggingface.co/jonathanst29/tinier-upscale-models)
+(4,866,396 bytes, SHA-256
+`924ebad6532777303582d4ce7811849b88869231a3ae7093e0f21200249df8d5`); the authors publish PyTorch
+files, which PhotoForge refuses.
+
+It was added as *Super resolution*, scale 4, tile 128, overlap 16, ordinary sRGB, 0 to 1, and run
+in the window on a separate profile, with the file dialogs answered by the test harness
+([`tools/validate`](../tools/validate/README.md)), on an Intel Core i7-12850HX.
+
+| Input | Result | Tiles | Time |
+| --- | --- | --- | --- |
+| 210 x 184 | 840 x 736 | 4 | about 3 s |
+| 225 x 157 | 900 x 628 | 4 | 3.0 s |
+| 900 x 628 | 3600 x 2512 | 48 | 34.5 s |
+
+PhotoForge's own process peaked at 413 MB of working set (WebView2's processes not counted). No
+command returned an error, the average colour matched the input to within 2 levels and no tile
+seam was visible.
+
+**It removes fine detail.** A skin histology section (CC0) and a retina photograph (public
+domain) were shrunk to a quarter of their width and height with bicubic resampling, upscaled 4x
+and compared with the originals:
+
+| Picture | The model, PSNR | Plain bicubic resize, PSNR |
+| --- | --- | --- |
+| Skin section | 20.96 dB | 21.57 dB |
+| Retina | 33.57 dB | 41.15 dB |
+
+The model's edges look sharper, but many fine blood vessels in the retina are gone and tissue
+texture in the skin section is smoothed flat. **Do not use it where detail is evidence**
+(microscopy, medical or measurement images). The model is built to remove noise, which is the
+likely cause, but without a comparison against another runtime a fault in PhotoForge's engine is
+not ruled out.
+
+Not tried: ordinary photographs, which the model is made for; the authors' weaker-denoising
+variant; cancelling a run of this model; any other computer.
+
 ## What PhotoForge will not do
 
 - **No downloads.** Not on first run, not on first use of a capability, not

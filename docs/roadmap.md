@@ -10,8 +10,8 @@ promise: nothing here is claimed until a results page says it was run.
 
 ### Where it is
 
-**0.15.2 is the current pre-release**, published 2026-12-22 with partial native acceptance; it is
-not an expansion into Phase 16.
+**0.15.4 is the current pre-release** ([what was checked](release-0-15-4.md)). The source is at
+0.16.0, which is not released.
 [The 0.15.2 ledger](release-0-15-2.md) separates the passing code/build checks, completed
 machine-MSI lifecycle, partial native acceptance and still-pending work. Older phase pages
 below are historical records; their open findings must be rechecked against current code.
@@ -32,8 +32,9 @@ below are historical records; their open findings must be rechecked against curr
    boundaries and a bounded worker before adding semantic-mask/inpainting UI. Keep the
    deterministic editor and offline defaults independent of optional models. This first
    part is in place: a model is added and run from the app, under the resource budget,
-   with progress and cancel ([local inference](local-inference.md)). Still to do before
-   0.16: a run of a published model, then masks from segmentation and inpainting.
+   with progress and cancel ([local inference](local-inference.md)), and one published
+   upscaler has been run through it ([results](local-inference.md#a-published-model-tried)).
+   Version 0.16.0 carries this first part; masks from segmentation and inpainting come after.
 
 ### The sequence
 
