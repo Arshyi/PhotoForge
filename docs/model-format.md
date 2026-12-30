@@ -82,10 +82,13 @@ installed: a stray `.onnx` file in that directory is not a model until it has
 been imported. Removing a model deletes only the file PhotoForge installed,
 inside that directory, and never the file you imported from.
 
-The manifest is treated as untrusted. An entry that fails validation is dropped
-and the rest survive, so one bad record cannot make every model disappear, and a
-corrupt manifest leaves the editor running with no models rather than failing to
-start.
+The manifest is treated as untrusted. Each entry is parsed on its own: one that
+cannot be parsed, or fails validation, is dropped and the rest survive, so one
+bad record cannot make every model disappear, and a corrupt manifest leaves the
+editor running with no models rather than failing to start. A dropped entry is
+left out of the manifest the next time a model is added or removed; its file
+stays in the folder. (Up to 0.16.0 an entry that could not be parsed hid every
+model.)
 
 ## Memory
 
