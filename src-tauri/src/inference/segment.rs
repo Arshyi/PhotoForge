@@ -41,8 +41,8 @@ const BYTES_PER_INPUT_PIXEL: u64 = 2_560;
 /// input is made from, its transparency and the mask.
 ///
 /// Rendering that picture costs far more and is not counted, here or by the
-/// other tools that sample it: at 19.7 megapixels the process peaked near 3 GB
-/// for the magic wand and for this alike.
+/// other tools that sample it: at 19.7 megapixels the process peaked near
+/// 820 MB for the magic wand and for this alike.
 const BYTES_PER_PICTURE_PIXEL: u64 = 12;
 
 /// Why this model cannot make a selection, if it cannot.

@@ -188,7 +188,7 @@ stretched to the model's square input, run through the model once, and the answe
   measuring these models; another architecture could use more. It does not count rendering the
   picture the model looks at, and neither do the other tools that sample the picture: on a
   19.7-megapixel picture the magic wand and Select subject both took PhotoForge's process from
-  about 470 MB to 3.0 GB.
+  about 260 MB to 820 MB ([why a render costs that](tiled-rendering.md#what-an-8-bit-source-costs)).
 
 A selection model added by 0.16.0 does not say how to prepare the picture, so it is listed but not
 used: remove it and add it again.
@@ -252,11 +252,15 @@ The picture was one studio portrait at 512 × 600, and the same picture enlarged
 loading the model. Memory is the peak working set of PhotoForge's own process (WebView2's processes
 not counted), after the picture had opened and after selecting.
 
+The table is one run of each model on the build that also has the renderer's memory fix
+([tiled-rendering.md](tiled-rendering.md#what-an-8-bit-source-costs)). Before that fix the same
+selections on the large picture peaked at 3,025 MB.
+
 | Model | Input | 512 × 600 | 4096 × 4800 | Peak, 512 × 600 | Peak, 4096 × 4800 |
 | --- | --- | --- | --- | --- | --- |
-| u2netp | 320 | 1.1 s | 3.8 s | 58 → 234 MB | 472 → 3,025 MB |
-| MODNet | 512 | 1.2 s | 4.4 s | 58 → 189 MB | 472 → 3,025 MB |
-| Selfie | 256 | 0.2 s | 3.3 s | no rise above 58 MB | 471 → 3,025 MB |
+| u2netp | 320 | 1.1 s | 3.7 s | 48 → 234 MB | 262 → 823 MB |
+| MODNet | 512 | 1.3 s | 4.3 s | 48 → 189 MB | 262 → 823 MB |
+| Selfie | 256 | 0.2 s | 3.2 s | no rise above 48 MB | 262 → 824 MB |
 
 All three selected the person and left the sky, and were different at the edges. MODNet was the
 cleanest. u2netp left the white crown of the hat only partly selected and faint traces of the flag.

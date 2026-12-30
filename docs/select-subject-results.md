@@ -41,6 +41,11 @@ read from the file; a file that states another size is refused when run.
   portrait ([table](local-inference.md#three-selection-models-tried)): undo and redo, mask export,
   and the refusal of MODNet under a 512 MiB budget, with nothing selected and no rise in memory.
   The masks exported at 512 × 600 were identical, pixel for pixel, to the debug test's.
+* **The release window again, after the renderer's memory fix
+  ([#25](https://github.com/Arshyi/PhotoForge/pull/25)) was built in:** one more run of the same
+  scenario. The large-picture masks were identical, pixel for pixel, to the first run's, and the
+  small ones still matched the debug test's. The table's figures are from this run. The Rust gates
+  and frontend checks above ran before the fix was merged in.
 
 ## Not verified
 
@@ -57,7 +62,9 @@ read from the file; a file that states another size is refused when run.
 * The check that drops an answer when the layers changed underneath it: layer edits are refused
   while a selection runs, so no test reaches it.
 
-## Found along the way, not changed
+## Found along the way
 
-* On the 19.7-megapixel picture the magic wand takes PhotoForge's process from 471 MB to
-  3,025 MB, as Select subject does. The resource budget does not count this for either.
+* On the 19.7-megapixel picture the magic wand took PhotoForge's process from 471 MB to
+  3,025 MB, as Select subject did. The cause was in the tiled renderer, and
+  [#25](https://github.com/Arshyi/PhotoForge/pull/25) fixed it: both now peak at about 823 MB. The
+  resource budget still does not count this render for either.
