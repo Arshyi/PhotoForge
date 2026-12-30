@@ -179,6 +179,9 @@ stretched to the model's square input, run through the model once, and the answe
 - If the model's strongest answer is under 0.1, "no subject" is reported and the selection is left as
   it was.
 - There is no choosing an object by clicking on it, and no list of objects: one subject mask.
+- Of the three models tried, MODNet did best on people near the camera. None of them gave a usable
+  selection of a group of small, distant figures
+  ([results](select-subject-results.md#five-more-photographs)).
 - Layer edits are refused while the model looks. *Cancel* stops before the next step, but the single
   run of the model cannot be interrupted: its answer is thrown away.
 - The wrong family gives a wrong or poor mask with no error, since nothing in the file says which it
@@ -266,6 +269,9 @@ All three selected the person and left the sky, and were different at the edges.
 cleanest. u2netp left the white crown of the hat only partly selected and faint traces of the flag.
 The selfie model's edge at the hat was blocky. All three took a small patch of background at the
 lower left.
+
+That was one portrait. [Five more photographs](select-subject-results.md#five-more-photographs),
+with several people, a whole figure and long hair, show where they fall short.
 
 ## What PhotoForge will not do
 
