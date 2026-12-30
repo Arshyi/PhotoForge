@@ -69,6 +69,47 @@ the full output returned by the non-streaming API, the webview, allocator
 overhead or several in-flight worker tiles. The streaming API is the bounded
 memory route for direct exports.
 
+## What an 8-bit source costs
+
+An 8-bit layer is stored as 4 bytes a pixel and drawn from a linear float copy
+of 16 bytes a pixel. Each distinct source is converted once per render, whole,
+and the copy is kept until the render ends. Workers that ask for a source while
+it is being converted wait for that copy.
+
+Through 0.16.0 each worker made its own, up to eight at once. Opening, sampling
+with a mask tool and exporting all render this way, so a 19.7 MP JPEG
+(4096 x 4800) held about 2.5 GB of float copies. Measured on 2026-12-30, release
+builds, 24-thread machine, peak working set of the application's own process
+(WebView2 not counted):
+
+| | 0.16.0 | converted once |
+| --- | --- | --- |
+| Opening the picture | 486 MB | 267 MB |
+| Magic wand, current rendered image | 3,040 MB | 823 MB |
+| Color range, current rendered image | 3,025 MB | 823 MB |
+
+And the heap held by the render alone, above the opened document:
+
+| | 0.16.0 | converted once |
+| --- | --- | --- |
+| Whole frame, one layer | 2,840 MB | 638 MB |
+| Streamed (direct export), one layer | 2,542 MB | 340 MB |
+| Whole frame, three layers | 3,469 MB | 1,267 MB |
+
+`tests/render_memory.rs` holds a tiled render to one copy and one canvas.
+
+Still true, and not covered by the resource budget:
+
+* The tiled compositor does not price its own render. Smart objects are priced
+  and the canvas-size limit applies, but otherwise a render on this path is not
+  refused for being over the budget, and the sampling commands behind the mask
+  tools do not price themselves either.
+* One float copy is held for **each** distinct 8-bit source (the three layers
+  above). `PixelSource::promotion_bytes` counts only the largest, which is right
+  for the full-frame renderer and too low for this one.
+* A layer mask is decoded whole for every tile. The same one-layer render took
+  0.4 s and 638 MB without a mask and 6.6 s and 996 MB with one.
+
 ## What is and is not tiled
 
 Layer compositing, masks, transforms, isolated groups and pass-through groups
