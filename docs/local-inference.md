@@ -46,8 +46,9 @@ Python — written to a file, imported through PhotoForge's own import path, and
 run over a whole image through the tiling code. It reproduces the graph's
 arithmetic exactly.
 
-**One published model has been tried**, a 4x upscaler
-([results below](#a-published-model-tried)). None ships and the application
+**Four published models have been tried**: a 4x upscaler
+([results below](#a-published-model-tried)) and three selection models
+([results below](#three-selection-models-tried)). None ships and the application
 downloads none. The other capabilities are architecturally supported; whether a
 particular published model works is a question only its user can answer by
 importing it.
@@ -58,11 +59,14 @@ importing it.
 | Denoise | Supported | No | No |
 | Deblur | Supported | No | No |
 | Artifact removal | Supported | No | No |
-| Segmentation | Declared; would produce a mask, not pixels | No | No |
+| Segmentation | [Select subject](#select-subject): makes a selection, not pixels | No | Three, [below](#three-selection-models-tried) |
 | Face restoration | Declared | No | No |
 | Inpainting | Declared; deliberately not implemented in Phase 12 | No | No |
 
 ## How an image reaches a model
+
+This is for the models that change pixels. A selection model is fed differently: see
+[Select subject](#select-subject).
 
 1. **Colour.** The document is linear light. Almost every published imaging
    model was trained on gamma-encoded sRGB, so the conversion is explicit and
@@ -113,7 +117,8 @@ this machine and asks what the file cannot say: what the model does, its scale f
 size and overlap, the colour and value range it expects, and where it came from and under what
 licence (both optional, shown as "not stated" when empty, and not checked).
 
-Each installed model can then be run on the selected pixel layer:
+A denoise, deblur, artifact removal, face restoration or super resolution model can then be run on
+the selected pixel layer:
 
 - **Same size** (denoise, deblur, artifact removal, face restoration): the result is added as a
   layer directly above the one it was made from, with that layer's position, mask, opacity and
@@ -129,8 +134,8 @@ dropped if the document changed while it was being made.
 
 ### Limits
 
-- The model must take and return three colour channels. **Segmentation and inpainting models can
-  be installed but not run**: one produces a mask and the other needs one.
+- A model run on a layer must take and return three colour channels. **Inpainting models can be
+  installed but not run**: they need a mask as an input, and nothing gives them one yet.
 - The model is fed values from 0 to 1, so **highlights brighter than white in a linear float
   layer are clipped** in the result. The original layer keeps them.
 - The model runs on the layer's own pixels, not on the picture with its adjustment layers,
@@ -143,6 +148,50 @@ dropped if the document changed while it was being made.
   large as the tile on both sides is not padded.
 - **One published model has been run.** The automated tests use small graphs they author
   themselves, and no result has been compared with another runtime.
+
+### Select subject
+
+**Selections panel → ✦ Select subject** selects the main subject of the picture with a selection
+(segmentation) model you added. No layer changes. The result is a selection like any other: it is
+combined with the one already there by the panel's mode (new, add, subtract or intersect), it is one
+undo step, and it can be turned into a layer mask as usual. With more than one selection model
+installed, a list beside the button chooses.
+
+*Add a model…* with "What it does: Select subject" asks for the model's family and input size. The
+file does not say how a picture has to be prepared for it, so the family does:
+
+| Family | Preparation | Value range | Input size filled in |
+| --- | --- | --- | --- |
+| U²-Net (u2netp, u2net) | ImageNet mean and deviation | 0 to 1 | 320 |
+| MODNet (portraits) | none | −1 to 1 | 512 |
+| Values 0 to 1 (MediaPipe selfie) | none | 0 to 1 | 256 |
+
+A file that states a fixed input size is refused at another one, with the size it wants.
+
+What the model looks at is **the picture as shown**: the visible layers with their adjustments,
+at the canvas size, whatever the selection tools' sampling setting is. That whole picture is
+stretched to the model's square input, run through the model once, and the answer is stretched back.
+
+- **Edges are only as fine as the model's input.** On a large photograph a 320-pixel mask is soft.
+  A larger input than the model was made for gives a worse selection, not a finer one.
+- Where the picture is wholly transparent nothing is selected. Partly transparent parts are shown to
+  the model over white.
+- If the model's strongest answer is under 0.1, "no subject" is reported and the selection is left as
+  it was.
+- There is no choosing an object by clicking on it, and no list of objects: one subject mask.
+- Layer edits are refused while the model looks. *Cancel* stops before the next step, but the single
+  run of the model cannot be interrupted: its answer is thrown away.
+- The wrong family gives a wrong or poor mask with no error, since nothing in the file says which it
+  is.
+- CPU only. The run is refused before the model file is read if 2,560 bytes per input pixel, four
+  times the file and 12 bytes per picture pixel do not fit the resource budget. That figure is from
+  measuring these models; another architecture could use more. It does not count rendering the
+  picture the model looks at, and neither do the other tools that sample the picture: on a
+  19.7-megapixel picture the magic wand and Select subject both took PhotoForge's process from
+  about 260 MB to 820 MB ([why a render costs that](tiled-rendering.md#what-an-8-bit-source-costs)).
+
+A selection model added by 0.16.0 does not say how to prepare the picture, so it is listed but not
+used: remove it and add it again.
 
 ### A published model, tried
 
@@ -185,6 +234,38 @@ not ruled out.
 
 Not tried: ordinary photographs, which the model is made for; the authors' weaker-denoising
 variant; cancelling a run of this model; any other computer.
+
+### Three selection models, tried
+
+On 2026-12-30 a release build ran these in the window, on a separate profile with the file dialogs
+answered by the test harness ([`tools/validate`](../tools/validate/README.md)), on an Intel Core
+i7-12850HX. None ships with PhotoForge and it downloads none.
+
+| Model | File and source | Bytes | SHA-256 | Licence as published |
+| --- | --- | --- | --- | --- |
+| u2netp | `u2netp.onnx` from [rembg's v0.0.0 release](https://github.com/danielgatis/rembg/releases/tag/v0.0.0) | 4,574,861 | `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8` | Apache-2.0 ([U-2-Net](https://github.com/xuebinqin/U-2-Net)) |
+| MODNet | `onnx/model.onnx` from [Xenova/modnet](https://huggingface.co/Xenova/modnet) | 25,888,640 | `07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9` | Apache-2.0 |
+| MediaPipe selfie | `onnx/model.onnx` from [onnx-community/mediapipe_selfie_segmentation](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation) | 462,352 | `3241ac4ad8aa35bdaf33946776db29f7c283a413aa0b0dacb9483594b4531aad` | tagged Apache-2.0 |
+
+The picture was one studio portrait at 512 × 600, and the same picture enlarged to 4096 × 4800
+(which adds pixels, not detail). Times are from the click's command to its reply and include
+loading the model. Memory is the peak working set of PhotoForge's own process (WebView2's processes
+not counted), after the picture had opened and after selecting.
+
+The table is one run of each model on the build that also has the renderer's memory fix
+([tiled-rendering.md](tiled-rendering.md#what-an-8-bit-source-costs)). Before that fix the same
+selections on the large picture peaked at 3,025 MB.
+
+| Model | Input | 512 × 600 | 4096 × 4800 | Peak, 512 × 600 | Peak, 4096 × 4800 |
+| --- | --- | --- | --- | --- | --- |
+| u2netp | 320 | 1.1 s | 3.7 s | 48 → 234 MB | 262 → 823 MB |
+| MODNet | 512 | 1.3 s | 4.3 s | 48 → 189 MB | 262 → 823 MB |
+| Selfie | 256 | 0.2 s | 3.2 s | no rise above 48 MB | 262 → 824 MB |
+
+All three selected the person and left the sky, and were different at the edges. MODNet was the
+cleanest. u2netp left the white crown of the hat only partly selected and faint traces of the flag.
+The selfie model's edge at the hat was blocky. All three took a small patch of background at the
+lower left.
 
 ## What PhotoForge will not do
 

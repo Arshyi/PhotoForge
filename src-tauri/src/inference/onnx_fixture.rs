@@ -124,19 +124,57 @@ pub fn scale_and_offset(width: i64, height: i64, scale: f32, offset: f32) -> Vec
     wrap(graph)
 }
 
+/// `AttributeProto`: name 1, i 3, ints 8, type 20 (INT is 2, INTS is 7).
+fn attribute(name: &str, values: &[i64], single: bool) -> Vec<u8> {
+    let mut attribute = Vec::new();
+    pb::string_field(&mut attribute, 1, name);
+    for value in values {
+        pb::int_field(&mut attribute, if single { 3 } else { 8 }, *value);
+    }
+    pb::int_field(&mut attribute, 20, if single { 2 } else { 7 });
+    attribute
+}
+
+/// A stand-in for a selection model: one plane, `y = mean(r, g, b) * scale +
+/// offset`, so that a light subject on a dark ground comes out selected. A
+/// negative `width` or `height` leaves the size open.
+pub fn mean_of_channels(width: i64, height: i64, scale: f32, offset: f32) -> Vec<u8> {
+    wrap(mean_graph(width, height, scale, offset))
+}
+
+/// [`mean_of_channels`] with a shape hint on an inner tensor that says its batch
+/// size is open, as MediaPipe's selfie export does, although the input's is one.
+/// A runtime that holds the graph to its hints cannot prepare it.
+pub fn mean_of_channels_with_a_contradicting_hint(width: i64, height: i64) -> Vec<u8> {
+    let mut graph = mean_graph(width, height, 1.0, 0.0);
+    // `GraphProto.value_info`.
+    pb::bytes_field(&mut graph, 13, &value_info("m", &[-1, 1, height, width]));
+    wrap(graph)
+}
+
+fn mean_graph(width: i64, height: i64, scale: f32, offset: f32) -> Vec<u8> {
+    let mut mean = node("ReduceMean", "mean", &["x"], &["m"]);
+    for field in [
+        attribute("axes", &[1], false),
+        attribute("keepdims", &[1], true),
+    ] {
+        pb::bytes_field(&mut mean, 5, &field);
+    }
+    let mut graph = Vec::new();
+    pb::bytes_field(&mut graph, 1, &mean);
+    pb::bytes_field(&mut graph, 1, &node("Mul", "scale", &["m", "s"], &["t"]));
+    pb::bytes_field(&mut graph, 1, &node("Add", "offset", &["t", "o"], &["y"]));
+    pb::string_field(&mut graph, 2, "photoforge-mean-of-channels");
+    pb::bytes_field(&mut graph, 5, &initializer("s", &[1], &[scale]));
+    pb::bytes_field(&mut graph, 5, &initializer("o", &[1], &[offset]));
+    pb::bytes_field(&mut graph, 11, &value_info("x", &[1, 3, height, width]));
+    pb::bytes_field(&mut graph, 12, &value_info("y", &[1, 1, height, width]));
+    graph
+}
+
 /// A model that makes the picture `factor` times larger by repeating each pixel, so a real
 /// upscale can be run: a transposed convolution with one all-ones kernel per channel.
 pub fn nearest_upscale(width: i64, height: i64, factor: i64) -> Vec<u8> {
-    // `AttributeProto`: name 1, i 3, ints 8, type 20 (INT is 2, INTS is 7).
-    fn attribute(name: &str, values: &[i64], single: bool) -> Vec<u8> {
-        let mut attribute = Vec::new();
-        pb::string_field(&mut attribute, 1, name);
-        for value in values {
-            pb::int_field(&mut attribute, if single { 3 } else { 8 }, *value);
-        }
-        pb::int_field(&mut attribute, 20, if single { 2 } else { 7 });
-        attribute
-    }
     let mut convolution = node("ConvTranspose", "upscale", &["x", "w"], &["y"]);
     for field in [
         attribute("group", &[3], true),

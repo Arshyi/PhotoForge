@@ -139,6 +139,7 @@ names a directory:
 | `PHOTOFORGE_EXR_SAMPLES` | `tests/exr_real_files.rs` | `python tools/fetch_exr_samples.py` |
 | `PHOTOFORGE_PSD_SAMPLES` | `tests/psd_real_files.rs`, `psd_import_real.rs`, `psd_export_real.rs` (a file or a directory, searched recursively) | `python tools/fetch_psd_samples.py` |
 | `PHOTOFORGE_TIFF_CORPUS` | `tests/tiff_real_files.rs` | `python tools/make_tiff_corpus.py` |
+| `PHOTOFORGE_SEGMENTATION_MODELS` + `PHOTOFORGE_SEGMENTATION_PICTURE` | `tests/segmentation_real.rs` (selection models and a photo of a person) | none are downloaded or committed: see [local-inference.md](local-inference.md#three-selection-models-tried) for the files |
 | `PHOTOFORGE_CLIPBOARD_TESTS=1` | `tests/clipboard_real.rs` | none: **these replace the clipboard**; `tools\clipboard_backup.ps1 -Action save` first and `-Action restore` after |
 | `PHOTOFORGE_*_DUMP` | the same real-file tests | a directory to leave outputs in for the oracles in `tools/` |
 | `PHOTOFORGE_PSD_EXPORT_DUMP` | `psd::tests::exporter` (a unit test) | a directory: the exported PSDs are left there, to compare two builds' bytes |

@@ -23,6 +23,7 @@ pub mod onnx_fixture;
 pub mod run;
 #[cfg(feature = "inference")]
 pub mod runtime;
+pub mod segment;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -219,13 +220,21 @@ impl ModelRegistry {
                          Manager; PhotoForge never downloads models."
                             .to_string(),
                     )
-                } else if matches!(
-                    capability,
-                    Capability::Segmentation | Capability::Inpainting
-                ) {
+                } else if *capability == Capability::Inpainting {
                     (
                         false,
                         "A model of this kind can be installed, but PhotoForge cannot run it yet."
+                            .to_string(),
+                    )
+                } else if *capability == Capability::Segmentation
+                    && !installed.iter().any(|descriptor| {
+                        descriptor.capability == *capability
+                            && segment::mask_refusal(descriptor).is_none()
+                    })
+                {
+                    (
+                        false,
+                        "No installed selection model can be run. Remove it and add it again."
                             .to_string(),
                     )
                 } else {
@@ -420,11 +429,13 @@ impl ModelRegistry {
     }
 }
 
-/// Reads the manifest, ignoring anything that does not validate.
+/// Reads the manifest, ignoring any record that cannot be read or does not validate.
 ///
-/// A manifest is a file on disk and therefore untrusted. An entry that fails
-/// validation is dropped rather than rejecting the whole file, so one bad
-/// record cannot make every installed model disappear.
+/// A manifest is a file on disk and therefore untrusted. A bad record is dropped
+/// rather than rejecting the whole file, so one of them cannot make every
+/// installed model disappear. That includes a record this version cannot parse,
+/// such as one written by a newer version with a setting unknown here: each
+/// record is parsed on its own.
 fn read_manifest(directory: &Path) -> Option<BTreeMap<String, ModelDescriptor>> {
     let path = directory.join(MANIFEST);
     let metadata = std::fs::metadata(&path).ok()?;
@@ -433,10 +444,11 @@ fn read_manifest(directory: &Path) -> Option<BTreeMap<String, ModelDescriptor>> 
         return None;
     }
     let bytes = std::fs::read(&path).ok()?;
-    let models: Vec<ModelDescriptor> = serde_json::from_slice(&bytes).ok()?;
+    let records: Vec<serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
     Some(
-        models
+        records
             .into_iter()
+            .filter_map(|record| serde_json::from_value::<ModelDescriptor>(record).ok())
             .filter(|descriptor| descriptor.validate().is_ok())
             .take(MAX_INSTALLED_MODELS)
             .map(|descriptor| (descriptor.id.clone(), descriptor))
@@ -459,6 +471,7 @@ mod tests {
             format: ModelFormat::Onnx,
             color_space: ModelColorSpace::EncodedSrgb,
             normalization: Normalization::UnitRange,
+            preprocessing: None,
             input_channels: 3,
             output_channels: 3,
             scale: if capability == Capability::SuperResolution {
@@ -554,6 +567,20 @@ mod tests {
             .unwrap();
         assert!(!segmentation.available);
         assert_eq!(segmentation.models, vec!["seg".to_string()]);
+
+        // One that says how to prepare the picture, and returns one channel, can.
+        let mut runnable = descriptor("select", Capability::Segmentation);
+        runnable.output_channels = 1;
+        runnable.preprocessing = Some(model::Preprocessing::Plain);
+        registry.import(&source, runnable).expect("import");
+        let segmentation = registry
+            .status()
+            .capabilities
+            .into_iter()
+            .find(|c| c.capability == Capability::Segmentation)
+            .unwrap();
+        assert_eq!(segmentation.available, runtime_compiled());
+        assert_eq!(segmentation.models.len(), 2);
     }
 
     #[test]
@@ -686,6 +713,33 @@ mod tests {
         let installed = registry.installed();
         assert_eq!(installed.len(), 1);
         assert_eq!(installed[0].id, "good-model");
+    }
+
+    /// Nor a record that does not parse at all, as one from a newer version may not.
+    #[test]
+    fn a_manifest_entry_that_cannot_be_parsed_does_not_hide_the_others() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("store");
+        std::fs::create_dir_all(&store).unwrap();
+        let mut good = descriptor("good-model", Capability::Denoise);
+        good.file_bytes = 4096;
+        good.sha256 = "c".repeat(64);
+        let good = serde_json::to_value(&good).unwrap();
+        let mut newer = good.clone();
+        newer["id"] = "newer".into();
+        newer["capability"] = "depthEstimation".into();
+        let mut mistyped = good.clone();
+        mistyped["id"] = "mistyped".into();
+        mistyped["tileSize"] = "large".into();
+        let manifest = serde_json::json!([newer, mistyped, 7, good]);
+        std::fs::write(store.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let ids: Vec<String> = ModelRegistry::new(&store)
+            .installed()
+            .into_iter()
+            .map(|model| model.id)
+            .collect();
+        assert_eq!(ids, ["good-model"]);
     }
 
     #[test]

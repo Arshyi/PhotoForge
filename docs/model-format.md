@@ -36,6 +36,7 @@ tensor shapes and those shapes drive allocation.
 | Identifier, name, version, architecture | 1 to 200 characters |
 | Licence, source | Up to 200 characters; may be left empty |
 | Installed models | 64 |
+| Preparation | Selection models only: `none`, or `imageNet` with `unitRange` |
 
 Identifiers may contain only letters, digits, dash, underscore and dot, and may
 not begin with a dot, because the identifier becomes a filename and must not
@@ -54,6 +55,7 @@ from whoever asked to import it.
 | `capability` | What the model is for. See the capability list in [local-inference.md](local-inference.md). |
 | `colorSpace` | `encodedSrgb` or `linearSrgb`. What the model expects to be fed. |
 | `normalization` | `unitRange` for `[0,1]`, `signedUnitRange` for `[-1,1]`. |
+| `preprocessing` | Selection models only: `none`, or `imageNet` (each value divided by the picture's brightest, less ImageNet's mean, over its deviation, as `rembg` prepares U²-Net). Absent for every other kind. A selection model without it is listed but not run. |
 | `inputChannels`, `outputChannels` | Three means RGB. Alpha is handled outside the model. |
 | `scale` | Integer upscaling factor. One for anything that is not upscaling. |
 | `tileSize`, `tileOverlap` | The tile the model is run at, and how much neighbours overlap. |
@@ -82,20 +84,28 @@ installed: a stray `.onnx` file in that directory is not a model until it has
 been imported. Removing a model deletes only the file PhotoForge installed,
 inside that directory, and never the file you imported from.
 
-The manifest is treated as untrusted. An entry that fails validation is dropped
-and the rest survive, so one bad record cannot make every model disappear, and a
-corrupt manifest leaves the editor running with no models rather than failing to
-start.
+The manifest is treated as untrusted. Each entry is parsed on its own: one that
+cannot be parsed, or fails validation, is dropped and the rest survive, so one
+bad record cannot make every model disappear, and a corrupt manifest leaves the
+editor running with no models rather than failing to start. A dropped entry is
+left out of the manifest the next time a model is added or removed; its file
+stays in the folder. (Up to 0.16.0 an entry that could not be parsed hid every
+model.)
 
 ## Memory
 
-Before a model is scheduled, PhotoForge estimates weights plus input tensor plus
-output tensor plus a fixed multiple of the tile for activations. The estimate is
-deliberately high: activations depend on the graph and cannot be read from the
-descriptor, and a scheduler that under-estimated would admit work that then
-exhausts memory. All of it saturates rather than overflowing, because a hostile
-tile size is exactly the input that would otherwise wrap to a small number and
-pass an admission check.
+Before a model is run on a layer, PhotoForge estimates weights plus input tensor
+plus output tensor plus a fixed multiple of the tile for activations. It is a
+rough figure and not a bound: activations depend on the graph and cannot be read
+from the descriptor. All of it saturates rather than overflowing, because a
+hostile tile size is exactly the input that would otherwise wrap to a small
+number and pass an admission check.
+
+For selection models that estimate was far too low (about 9 MB for u2netp, which
+peaked at about 240 MB), so selecting has its own figure: 2,560 bytes per pixel
+of the model's input, four times the file, and 12 bytes per pixel of the picture.
+It too comes from measuring a few models, not from the graph. Rendering the
+picture is not part of it: see [local-inference.md](local-inference.md#select-subject).
 
 ## What a model still has to prove at run time
 
@@ -103,6 +113,9 @@ Validation of a descriptor is not validation of a graph. When the model runs:
 
 - the declared tile shape is imposed on the graph, so a model that will not
   accept it fails immediately rather than one tensor into a long render;
+- a selection model whose file states a fixed input size must be given that
+  size, because at another one it can run and answer badly; and its inner shape
+  hints are ignored, because some exports contradict themselves;
 - the output shape is compared against what the descriptor promised before any
   value is read;
 - the file's size is re-checked, and `resolve_file` re-hashes it, so a model

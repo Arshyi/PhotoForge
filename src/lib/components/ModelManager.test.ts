@@ -145,6 +145,46 @@ describe('ModelManager', () => {
     });
   });
 
+  it('adds a selection model by its family and input size', async () => {
+    invokeMock.mockResolvedValue(emptyStatus as never);
+    vi.mocked(open).mockResolvedValue(String.raw`C:\models\u2netp.onnx` as never);
+    const onstatus = vi.fn();
+    const view = render(ModelManager, { onstatus });
+    await fireEvent.click(await view.findByRole('button', { name: 'Add a model…' }));
+    const form = await view.findByRole('form', { name: 'Add a model' });
+    await fireEvent.change(view.getByLabelText('What it does'), { target: { value: 'segmentation' } });
+
+    // What a picture-to-picture model is asked does not apply.
+    expect(view.queryByLabelText('Tile size (pixels)')).toBeNull();
+    expect(view.queryByLabelText('Tile overlap (pixels)')).toBeNull();
+    expect(view.queryByLabelText('Value range')).toBeNull();
+    const size = () => (view.getByLabelText('Input size (pixels)') as HTMLInputElement).value;
+    expect(size()).toBe('320');
+    await fireEvent.change(view.getByLabelText('Model family'), { target: { value: 'modnet' } });
+    expect(size()).toBe('512');
+    await fireEvent.input(view.getByLabelText('Input size (pixels)'), { target: { value: '448' } });
+    onstatus.mockClear();
+    await fireEvent.submit(form);
+
+    await waitFor(() => expect(view.queryByRole('form', { name: 'Add a model' })).toBeNull());
+    const [, args] = invokeMock.mock.calls.find(([name]) => name === 'import_inference_model') as [
+      string,
+      { request: Record<string, unknown> }
+    ];
+    expect(args.request).toMatchObject({
+      capability: 'segmentation',
+      preprocessing: 'none',
+      normalization: 'signedUnitRange',
+      inputChannels: 3,
+      outputChannels: 1,
+      scale: 1,
+      tileSize: 448,
+      tileOverlap: 0
+    });
+    // The rest of the window is told what is installed now.
+    await waitFor(() => expect(onstatus).toHaveBeenCalledWith(emptyStatus));
+  });
+
   it('keeps the form and shows the reason when the model is refused', async () => {
     invokeMock.mockImplementation((command) =>
       command === 'import_inference_model'

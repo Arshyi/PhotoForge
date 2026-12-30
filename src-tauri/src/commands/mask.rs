@@ -2,15 +2,16 @@ use crate::application::AppState;
 use crate::domain::EditOperation;
 use crate::error::AppError;
 use crate::image_processing::apply_pipeline;
+use crate::inference::run::RunRoom;
 use crate::mask::{
     align_to_image_edges_with_progress, apply_mask_operation_with_progress, checked_mask_length,
     compose_with_progress, export_png_snapshot_with_progress, import_png_snapshot_with_progress,
     load_mask_with_progress, mask_diagnostics, mask_operation_work_units, mask_progress_snapshot,
     rasterize, remap_between_chains_with_progress, request_mask_progress_cancel,
     save_mask_with_progress, select_color_range_with_progress, select_magic_wand_with_progress,
-    ColorRangeOptions, CompositionMode, GeometryChain, GeometryStep, MaskDiagnostics, MaskFile,
-    MaskOperation, MaskProgress, MaskProgressHandle, MaskSnapshot, MaskWorkContext, Point,
-    SelectionShape, WandOptions,
+    ColorRangeOptions, CompositionMode, GeometryChain, GeometryStep, MaskBitmap, MaskDiagnostics,
+    MaskFile, MaskOperation, MaskProgress, MaskProgressHandle, MaskSnapshot, MaskWorkContext,
+    Point, SelectionShape, WandOptions,
 };
 use image::GenericImageView;
 use serde::{Deserialize, Serialize};
@@ -335,6 +336,85 @@ pub async fn magic_wand_selection(
         })
         .await
         .map_err(|_| AppError::ProcessingFailure("magic-wand worker stopped".into()))??;
+        result(&state, bitmap, document_id, request_id, started)
+    }
+    .await;
+    finish_request(&state, &progress, outcome)
+}
+
+/// Selects a picture's subject with an installed segmentation model.
+///
+/// The model looks at the picture as it is shown, the visible layers with the
+/// current adjustments, whatever the tools' "sample all layers" setting says.
+/// The one run of the model cannot be interrupted; cancelling drops its answer.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn select_subject(
+    model_id: String,
+    mode: CompositionMode,
+    base: Option<MaskSnapshot>,
+    operations: Vec<EditOperation>,
+    layer_document: Option<crate::layers::LayerDocument>,
+    document_id: u64,
+    request_id: u64,
+    state: State<'_, AppState>,
+) -> Result<MaskResult, AppError> {
+    // Refused before the request starts, so that a model that cannot be run
+    // does not cancel the selection work already in hand.
+    crate::inference::segment::selection_model(&state.models, &model_id)?;
+    // One model at a time, shared with running a model on a layer.
+    let claim = state.model_run.claim()?;
+    let progress = begin_request(&state, document_id, request_id, "select_subject")?;
+    let outcome = async {
+        let _permit = state.mask_gate.lock().await;
+        prepare_request(&state, &progress, document_id, request_id)?;
+        let held = state
+            .layers
+            .lock()
+            .map_err(|_| AppError::ProcessingFailure("layer store is unavailable".into()))?
+            .total_bytes();
+        let source = super::sampling::capture(&state, document_id, layer_document, false)?;
+        let models = state.models.clone();
+        let cancelled = state.mask_cancelled.clone();
+        let worker_progress = progress.clone();
+        let started = Instant::now();
+        let bitmap = tauri::async_runtime::spawn_blocking(move || {
+            let _claim = claim;
+            let check = || {
+                if cancelled.load(Ordering::Acquire) {
+                    Err(AppError::MaskCancelled)
+                } else {
+                    Ok(())
+                }
+            };
+            let _job = crate::resources::acquire_job(Some(cancelled.as_ref()))
+                .map_err(|error| check().err().unwrap_or(error))?;
+            worker_progress.mark_running("render_selection_source")?;
+            let source = source.render()?;
+            let picture = rendered_source(source.as_ref(), &operations, true)?.into_rgba8();
+            drop(source);
+            check()?;
+            let (width, height) = picture.dimensions();
+            checked_mask_length(width, height)?;
+            worker_progress.mark_running("run_selection_model")?;
+            let coverage = crate::inference::segment::select(
+                &models,
+                &model_id,
+                picture,
+                RunRoom::with_held(held),
+                &check,
+            )?;
+            let incoming = MaskBitmap::from_coverage(width, height, coverage.into_raw())?;
+            let planned = worker_progress.planned(u64::from(width) * u64::from(height));
+            let report = |phase: &str, completed: u64, total: u64| {
+                planned.report_local(phase, completed, total)
+            };
+            let context = MaskWorkContext::new(Some(cancelled.as_ref()), Some(&report));
+            let base = decode_base(base, width, height)?;
+            compose_with_progress(base.as_ref(), &incoming, mode, context)
+        })
+        .await
+        .map_err(|_| AppError::ProcessingFailure("subject selection worker stopped".into()))??;
         result(&state, bitmap, document_id, request_id, started)
     }
     .await;

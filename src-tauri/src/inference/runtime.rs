@@ -24,6 +24,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use tract_onnx::prelude::*;
+use tract_onnx::tract_hir::infer::Factoid;
 
 use super::model::{ModelColorSpace, ModelDescriptor, ModelLimits, Normalization};
 use crate::color::{srgb_decode, srgb_encode, FloatImage, FloatRgba};
@@ -62,9 +63,39 @@ pub fn load(path: &Path, descriptor: ModelDescriptor) -> Result<LoadedModel, App
     }
     let tile = descriptor.tile_size as usize;
     let channels = descriptor.input_channels as usize;
-    let plan = tract_onnx::onnx()
+    let selection = descriptor.capability.produces_mask();
+    // The form calls it by another name for each of the two.
+    let size = if selection { "input size" } else { "tile size" };
+    let unprepared = |error: TractError| {
+        AppError::InvalidOperation(format!(
+            "the model could not be prepared for this {size}: {error}"
+        ))
+    };
+    let parsed = tract_onnx::onnx()
+        // Some exports of selection models carry shape hints for their inner
+        // tensors that contradict each other (MediaPipe's selfie model does),
+        // so for those the shapes are worked out from the graph instead.
+        .with_ignore_value_info(selection)
         .model_for_read(&mut std::io::Cursor::new(&bytes))
-        .and_then(|model| {
+        .map_err(unprepared)?;
+    // A selection model given another size than it was made for can still run,
+    // and answers badly; where the file states a size, it is held to it.
+    if selection {
+        let declared = |axis| {
+            let fact = parsed.input_fact(0).ok()?;
+            fact.shape.dim(axis)?.concretize()?.as_i64()
+        };
+        if let (Some(height), Some(width)) = (declared(2), declared(3)) {
+            if (height, width) != (tile as i64, tile as i64) {
+                return Err(AppError::InvalidOperation(format!(
+                    "this model takes {width} × {height} pictures; remove it and add it again \
+                     with that input size"
+                )));
+            }
+        }
+    }
+    let plan = Ok(parsed)
+        .and_then(|model: InferenceModel| {
             // The shape is imposed rather than inferred: a model that will not
             // accept the tile the descriptor promised is a mismatch worth
             // failing on now, not one tensor into a long render.
@@ -75,11 +106,7 @@ pub fn load(path: &Path, descriptor: ModelDescriptor) -> Result<LoadedModel, App
         })
         .and_then(|model| model.into_optimized())
         .and_then(|model| model.into_runnable())
-        .map_err(|error| {
-            AppError::InvalidOperation(format!(
-                "the model could not be prepared for this tile size: {error}"
-            ))
-        })?;
+        .map_err(unprepared)?;
     Ok(LoadedModel { descriptor, plan })
 }
 
@@ -136,6 +163,43 @@ fn blend_weight(position: u32, extent: u32, overlap: u32) -> f32 {
 }
 
 impl LoadedModel {
+    /// One pass of a `channels` × `side` × `side` input through the model.
+    fn infer(
+        &self,
+        input: Vec<f32>,
+        channels: usize,
+        side: usize,
+    ) -> Result<TVec<TValue>, AppError> {
+        let tensor = tract_ndarray::Array4::from_shape_vec((1, channels, side, side), input)
+            .map_err(|_| AppError::ProcessingFailure("could not shape the model input".into()))?
+            .into_tensor();
+        self.plan
+            .run(tvec!(tensor.into()))
+            .map_err(|error| AppError::ProcessingFailure(format!("inference failed: {error}")))
+    }
+
+    /// Runs a selection model once on a whole picture already stretched to its
+    /// square input, returning its one plane of the same size.
+    pub(super) fn run_once(&self, input: Vec<f32>) -> Result<Vec<f32>, AppError> {
+        let side = self.descriptor.tile_size as usize;
+        let result = self.infer(input, self.descriptor.input_channels as usize, side)?;
+        // Some models return further maps after the first; the first is the answer.
+        let output = result
+            .first()
+            .ok_or_else(|| AppError::ProcessingFailure("the model produced no output".into()))?;
+        let view = output.to_plain_array_view::<f32>().map_err(|error| {
+            AppError::ProcessingFailure(format!("the model output was not float data: {error}"))
+        })?;
+        let expected = [1usize, 1, side, side];
+        if view.shape() != expected {
+            return Err(AppError::InvalidOperation(format!(
+                "the model produced {:?} where a selection model gives {expected:?}",
+                view.shape()
+            )));
+        }
+        Ok(view.iter().copied().collect())
+    }
+
     /// Runs the model over a whole image, tile by tile.
     ///
     /// The result is `scale` times larger in each dimension. Alpha is resampled
@@ -280,17 +344,7 @@ impl LoadedModel {
             }
         }
 
-        let tensor = tract_ndarray::Array4::from_shape_vec(
-            (1, channels, tile as usize, tile as usize),
-            input,
-        )
-        .map_err(|_| AppError::ProcessingFailure("could not shape the model input".into()))?
-        .into_tensor();
-
-        let result = self
-            .plan
-            .run(tvec!(tensor.into()))
-            .map_err(|error| AppError::ProcessingFailure(format!("inference failed: {error}")))?;
+        let result = self.infer(input, channels, tile as usize)?;
         let output = result
             .first()
             .ok_or_else(|| AppError::ProcessingFailure("the model produced no output".into()))?;
@@ -371,6 +425,7 @@ mod tests {
             format: ModelFormat::Onnx,
             color_space: ModelColorSpace::LinearSrgb,
             normalization: Normalization::UnitRange,
+            preprocessing: None,
             input_channels: 3,
             output_channels: 3,
             scale,

@@ -142,6 +142,18 @@ export async function magicWandSelection(input: {
   return invoke<MaskResult>('magic_wand_selection', input);
 }
 
+export async function selectSubject(input: {
+  modelId: string;
+  mode: CompositionMode;
+  base: MaskSnapshot | null;
+  operations: EditOperation[];
+  layerDocument?: LayerDocument | null;
+  documentId: number;
+  requestId: number;
+}): Promise<MaskResult> {
+  return invoke<MaskResult>('select_subject', input);
+}
+
 export async function colorRangeSelection(input: {
   samples: Point[];
   options: ColorRangeOptions;

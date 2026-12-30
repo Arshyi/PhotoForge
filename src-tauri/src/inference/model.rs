@@ -79,6 +79,22 @@ pub enum Normalization {
     SignedUnitRange,
 }
 
+/// How a selection model wants the picture prepared, on top of the value range.
+///
+/// Only selection models have it. It is a field of its own, not another
+/// `Normalization` value, because 0.16.0 rejects a value it does not know and
+/// ignores a field it does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Preprocessing {
+    /// Nothing more: values in the range `normalization` names.
+    #[serde(rename = "none")]
+    Plain,
+    /// What U²-Net was trained with, as `rembg` prepares it: each value divided
+    /// by the picture's brightest, less ImageNet's mean, over its deviation.
+    ImageNet,
+}
+
 /// Model file formats PhotoForge will consider.
 ///
 /// Deliberately short. Every entry is a graph-and-weights container that
@@ -128,6 +144,9 @@ pub struct ModelDescriptor {
     pub format: ModelFormat,
     pub color_space: ModelColorSpace,
     pub normalization: Normalization,
+    /// Required to run a selection model, and absent for every other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preprocessing: Option<Preprocessing>,
     /// Channels the model consumes and produces. Three means RGB, and alpha has
     /// to be handled outside the model.
     pub input_channels: u32,
@@ -276,6 +295,20 @@ impl ModelDescriptor {
         if self.license.len() > ModelLimits::MAX_TEXT || self.source.len() > ModelLimits::MAX_TEXT {
             return Err(AppError::InvalidOperation(
                 "the model licence or source text is too long".into(),
+            ));
+        }
+        // Its absence is not refused here: a record without it stays listed, so
+        // it can be seen and removed. Running it is what needs it.
+        if self.preprocessing.is_some() && self.capability != Capability::Segmentation {
+            return Err(AppError::InvalidOperation(
+                "only a selection model may say how to prepare the picture".into(),
+            ));
+        }
+        if self.preprocessing == Some(Preprocessing::ImageNet)
+            && self.normalization != Normalization::UnitRange
+        {
+            return Err(AppError::InvalidOperation(
+                "ImageNet preparation starts from values of 0 to 1".into(),
             ));
         }
         Ok(())
@@ -491,6 +524,7 @@ mod tests {
             format: ModelFormat::Onnx,
             color_space: ModelColorSpace::EncodedSrgb,
             normalization: Normalization::UnitRange,
+            preprocessing: None,
             input_channels: 3,
             output_channels: 3,
             scale: 2,
@@ -506,6 +540,66 @@ mod tests {
     #[test]
     fn a_well_formed_descriptor_validates() {
         descriptor().validate().expect("descriptor should validate");
+    }
+
+    #[test]
+    fn preparation_belongs_to_selection_models_and_fits_their_value_range() {
+        let selection = ModelDescriptor {
+            capability: Capability::Segmentation,
+            scale: 1,
+            output_channels: 1,
+            ..descriptor()
+        };
+        // Without it the record is still valid, so it stays listed and removable.
+        selection.validate().expect("no preparation");
+        for preprocessing in [Preprocessing::Plain, Preprocessing::ImageNet] {
+            let said = ModelDescriptor {
+                preprocessing: Some(preprocessing),
+                ..selection.clone()
+            };
+            said.validate().expect("a selection model may say");
+            let other = ModelDescriptor {
+                preprocessing: Some(preprocessing),
+                ..descriptor()
+            };
+            assert!(
+                other.validate().is_err(),
+                "an upscaler was given {preprocessing:?}"
+            );
+        }
+        let signed = ModelDescriptor {
+            normalization: Normalization::SignedUnitRange,
+            preprocessing: Some(Preprocessing::Plain),
+            ..selection.clone()
+        };
+        signed.validate().expect("MODNet takes -1 to 1");
+        let contradiction = ModelDescriptor {
+            preprocessing: Some(Preprocessing::ImageNet),
+            ..signed
+        };
+        assert!(contradiction.validate().is_err());
+    }
+
+    /// The manifest is shared with 0.16.0, which knows nothing of the field.
+    #[test]
+    fn preparation_is_written_only_where_it_is_said_and_read_back() {
+        let plain = serde_json::to_value(descriptor()).unwrap();
+        assert!(plain.get("preprocessing").is_none(), "{plain}");
+        for (preprocessing, written) in [
+            (Preprocessing::Plain, "none"),
+            (Preprocessing::ImageNet, "imageNet"),
+        ] {
+            let said = ModelDescriptor {
+                capability: Capability::Segmentation,
+                scale: 1,
+                preprocessing: Some(preprocessing),
+                ..descriptor()
+            };
+            let value = serde_json::to_value(&said).unwrap();
+            assert_eq!(value["preprocessing"], written);
+            let read: ModelDescriptor = serde_json::from_value(value).unwrap();
+            assert_eq!(read, said);
+        }
     }
 
     /// A descriptor can reach the runtime from a saved project rather than from
