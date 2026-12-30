@@ -10,8 +10,9 @@ promise: nothing here is claimed until a results page says it was run.
 
 ### Where it is
 
-**0.15.4 is the current pre-release** ([what was checked](release-0-15-4.md)). The source is at
-0.16.0, which is not released.
+**0.16.0 is the current pre-release** ([what was checked](release-0-16-0.md)). It runs a local
+ONNX model you add, and fixes two ways unsaved work could be stuck or lost. Segmentation and
+inpainting models can be installed but not run yet.
 [The 0.15.2 ledger](release-0-15-2.md) separates the passing code/build checks, completed
 machine-MSI lifecycle, partial native acceptance and still-pending work. Older phase pages
 below are historical records; their open findings must be rechecked against current code.
