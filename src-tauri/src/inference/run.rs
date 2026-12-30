@@ -95,14 +95,16 @@ impl Drop for RunClaim {
 
 /// Why this model cannot be run from the interface, if it cannot.
 ///
-/// The runtime takes a picture in and gives a picture out. A segmentation model
-/// gives a mask and an inpainting model needs one as input; neither is that.
+/// This runs a model that takes a picture in and gives a picture out. A
+/// segmentation model gives a mask, which [`segment`](super::segment) handles,
+/// and an inpainting model needs one as input; neither is that.
 pub fn refusal(descriptor: &ModelDescriptor) -> Option<&'static str> {
-    if matches!(
-        descriptor.capability,
-        Capability::Segmentation | Capability::Inpainting
-    ) {
-        return Some("Segmentation and inpainting models cannot be run yet.");
+    match descriptor.capability {
+        Capability::Segmentation => {
+            return Some("A selection model is run with Select subject, in the Selections panel.")
+        }
+        Capability::Inpainting => return Some("Inpainting models cannot be run yet."),
+        _ => {}
     }
     if descriptor.input_channels != 3 || descriptor.output_channels != 3 {
         return Some("Only models that take and return three colour channels can be run yet.");
@@ -237,6 +239,7 @@ mod tests {
             format: ModelFormat::Onnx,
             color_space: ModelColorSpace::LinearSrgb,
             normalization: Normalization::UnitRange,
+            preprocessing: None,
             input_channels: channels,
             output_channels: channels,
             scale: 1,

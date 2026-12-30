@@ -9,7 +9,7 @@ use super::layers::{session_document_id, LayerPixelsResult};
 use crate::application::AppState;
 use crate::error::AppError;
 use crate::inference::model::{
-    Capability, ModelColorSpace, ModelDescriptor, ModelFormat, Normalization,
+    Capability, ModelColorSpace, ModelDescriptor, ModelFormat, Normalization, Preprocessing,
 };
 use crate::inference::run::{self, RunProgress, RunRoom};
 use crate::inference::InferenceStatus;
@@ -38,6 +38,8 @@ pub struct ModelImportRequest {
     pub capability: Capability,
     pub color_space: ModelColorSpace,
     pub normalization: Normalization,
+    #[serde(default)]
+    pub preprocessing: Option<Preprocessing>,
     pub input_channels: u32,
     pub output_channels: u32,
     pub scale: u32,
@@ -66,6 +68,7 @@ pub async fn import_inference_model(
         format: ModelFormat::Onnx,
         color_space: request.color_space,
         normalization: request.normalization,
+        preprocessing: request.preprocessing,
         input_channels: request.input_channels,
         output_channels: request.output_channels,
         scale: request.scale,

@@ -9,6 +9,10 @@ use image::{Rgba, RgbaImage};
 use photoforge_lib::application::AppState;
 use photoforge_lib::color::{srgb_decode, srgb_encode};
 use photoforge_lib::inference::{onnx_fixture, ModelRegistry};
+use photoforge_lib::layers::{
+    BlendMode, Layer, LayerContent, LayerDocument, LayerMetadata, LayerTransform,
+};
+use photoforge_lib::mask::{MaskBitmap, MaskSnapshot};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
@@ -330,4 +334,301 @@ fn a_refused_run_leaves_the_open_document_as_it_was() {
             json!({ "modelId": "lift", "pixelId": source, "documentId": document_id }),
         )
         .expect("the first document is still the open one");
+}
+
+/// An 80 × 48 black picture with a white block, so neither side is the other.
+/// Returns its path.
+fn scene(harness: &Harness, name: &str, block_x: std::ops::Range<u32>) -> String {
+    let path = harness.folder.path().join(name);
+    RgbaImage::from_fn(80, 48, |x, y| {
+        if block_x.contains(&x) && (8..32).contains(&y) {
+            Rgba([255, 255, 255, 255])
+        } else {
+            Rgba([0, 0, 0, 255])
+        }
+    })
+    .save(&path)
+    .unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// Installs a selection model that answers with the mean of the channels.
+fn install_selection(harness: &Harness, id: &str, preprocessing: Option<&str>) {
+    let file = harness.folder.path().join(format!("{id}.src.onnx"));
+    std::fs::write(&file, onnx_fixture::mean_of_channels(32, 32, 1.0, 0.0)).unwrap();
+    let mut request = json!({
+        "path": file.to_string_lossy(),
+        "id": id,
+        "name": "Bright parts",
+        "version": "1",
+        "architecture": "test",
+        "capability": "segmentation",
+        "colorSpace": "encodedSrgb",
+        "normalization": "unitRange",
+        "inputChannels": 3,
+        "outputChannels": 1,
+        "scale": 1,
+        "tileSize": 32,
+        "tileOverlap": 0,
+        "license": "",
+        "source": ""
+    });
+    if let Some(preprocessing) = preprocessing {
+        request["preprocessing"] = json!(preprocessing);
+    }
+    harness
+        .call("import_inference_model", json!({ "request": request }))
+        .expect("install the selection model");
+}
+
+/// Opens the scene with its block on the right: (document id, background pixel id).
+fn open_scene(harness: &Harness) -> (u64, String) {
+    let path = scene(harness, "scene.png", 40..70);
+    let opened = harness
+        .call("open_image", json!({ "path": path, "requestId": 1 }))
+        .expect("open");
+    (
+        opened["documentId"].as_u64().expect("document id"),
+        opened["backgroundPixelId"]
+            .as_str()
+            .expect("background")
+            .to_string(),
+    )
+}
+
+/// What a `select_subject` call sends when nothing else is asked of it.
+fn selection_request(document_id: u64, request_id: u64) -> Value {
+    json!({
+        "modelId": "bright",
+        "mode": "replace",
+        "base": null,
+        "operations": [],
+        "layerDocument": null,
+        "documentId": document_id,
+        "requestId": request_id
+    })
+}
+
+fn select(harness: &Harness, request: Value) -> MaskBitmap {
+    let result = harness.call("select_subject", request).expect("select");
+    assert_eq!(result["isCurrent"], json!(true));
+    serde_json::from_value::<MaskSnapshot>(result["mask"].clone())
+        .expect("a mask")
+        .decode()
+        .expect("readable")
+}
+
+fn at(mask: &MaskBitmap, x: u32, y: u32) -> u8 {
+    mask.coverage()[(y * mask.width() + x) as usize]
+}
+
+#[track_caller]
+fn assert_selected(mask: &MaskBitmap, x: u32, y: u32, wanted: bool) {
+    let found = at(mask, x, y);
+    if wanted {
+        assert!(found > 240, "{x},{y} should be selected and is {found}");
+    } else {
+        assert!(found < 15, "{x},{y} should be clear and is {found}");
+    }
+}
+
+#[test]
+fn select_subject_returns_a_mask_of_the_subject_the_size_of_the_picture() {
+    let harness = Harness::new();
+    let (document_id, _) = open_scene(&harness);
+    install_selection(&harness, "bright", Some("none"));
+    let buffers = harness.buffers();
+
+    let mask = select(&harness, selection_request(document_id, 10));
+
+    assert_eq!((mask.width(), mask.height()), (80, 48));
+    assert_selected(&mask, 55, 20, true);
+    assert_selected(&mask, 25, 20, false);
+    assert_selected(&mask, 55, 42, false);
+    // A selection, not a change to any picture.
+    assert_eq!(harness.buffers(), buffers);
+    let progress = harness.call("inference_run_progress", json!({})).unwrap();
+    assert_eq!(progress["running"], json!(false));
+}
+
+#[test]
+fn the_model_sees_the_picture_with_its_adjustments_and_geometry() {
+    let harness = Harness::new();
+    let (document_id, _) = open_scene(&harness);
+    install_selection(&harness, "bright", Some("none"));
+
+    // Mirrored, the block is on the left, and the mask with it.
+    let mut request = selection_request(document_id, 10);
+    request["operations"] = json!([{ "type": "reflect_horizontal" }]);
+    let mask = select(&harness, request);
+    assert_selected(&mask, 25, 20, true);
+    assert_selected(&mask, 55, 20, false);
+
+    // Turned a quarter, the mask has the turned picture's size.
+    let mut request = selection_request(document_id, 11);
+    request["operations"] = json!([{ "type": "rotate", "degrees": 90 }]);
+    let mask = select(&harness, request);
+    assert_eq!((mask.width(), mask.height()), (48, 80));
+
+    // Brightened by half, the black ground is half grey, and the model says so.
+    let mut request = selection_request(document_id, 12);
+    request["operations"] = json!([{ "type": "brightness", "amount": 0.5 }]);
+    let mask = select(&harness, request);
+    assert_selected(&mask, 55, 20, true);
+    assert!(
+        (120..=136).contains(&at(&mask, 10, 40)),
+        "{}",
+        at(&mask, 10, 40)
+    );
+}
+
+#[test]
+fn the_model_sees_only_the_layers_that_are_visible() {
+    let harness = Harness::new();
+    let (document_id, background) = open_scene(&harness);
+    install_selection(&harness, "bright", Some("none"));
+    // A second layer over the first, with its block on the left instead.
+    let above = harness
+        .call(
+            "import_layer_image",
+            json!({ "path": scene(&harness, "above.png", 10..40) }),
+        )
+        .expect("a second layer")["pixelId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let layer = |id: &str, pixel_id: &str, visible: bool| Layer {
+        id: id.into(),
+        name: id.into(),
+        visible,
+        locked: false,
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        transform: LayerTransform::default(),
+        mask: None,
+        collapsed: false,
+        clipped: false,
+        metadata: LayerMetadata::default(),
+        raw: None,
+        origin: None,
+        content: LayerContent::Pixel {
+            pixel_id: pixel_id.into(),
+            width: 80,
+            height: 48,
+        },
+    };
+    for (request_id, above_visible, block_on_the_left) in [(10, true, true), (11, false, false)] {
+        let document = LayerDocument {
+            schema_version: photoforge_lib::layers::LAYER_SCHEMA_VERSION,
+            precision: Default::default(),
+            canvas_width: 80,
+            canvas_height: 48,
+            layers: vec![
+                layer("below", &background, true),
+                layer("above", &above, above_visible),
+            ],
+            smart_sources: Default::default(),
+            active_layer_id: Some("below".into()),
+        };
+        let mut request = selection_request(document_id, request_id);
+        request["layerDocument"] = serde_json::to_value(document).unwrap();
+        let mask = select(&harness, request);
+        assert_selected(&mask, 25, 20, block_on_the_left);
+        assert_selected(&mask, 55, 20, !block_on_the_left);
+    }
+}
+
+#[test]
+fn the_subject_is_combined_with_the_selection_already_there() {
+    let harness = Harness::new();
+    let (document_id, _) = open_scene(&harness);
+    install_selection(&harness, "bright", Some("none"));
+    // Columns 55 to 79 are selected already: half the block, and ground beyond it.
+    let existing = MaskSnapshot::encode(
+        &MaskBitmap::from_coverage(
+            80,
+            48,
+            (0..80 * 48)
+                .map(|index| if index % 80 >= 55 { 255 } else { 0 })
+                .collect(),
+        )
+        .unwrap(),
+    );
+    // What is left selected in: the block's left half, its right half, the
+    // ground inside the old selection, and the ground outside both.
+    for (request_id, mode, wanted) in [
+        (10, "replace", [true, true, false, false]),
+        (11, "add", [true, true, true, false]),
+        (12, "subtract", [false, false, true, false]),
+        (13, "intersect", [false, true, false, false]),
+    ] {
+        let mut request = selection_request(document_id, request_id);
+        request["mode"] = json!(mode);
+        request["base"] = serde_json::to_value(&existing).unwrap();
+        let mask = select(&harness, request);
+        for ((x, y), wanted) in [(46, 20), (62, 20), (76, 20), (10, 20)]
+            .into_iter()
+            .zip(wanted)
+        {
+            let found = at(&mask, x, y);
+            assert_eq!(found > 127, wanted, "{mode}: {x},{y} is {found}");
+        }
+    }
+}
+
+#[test]
+fn a_selection_that_cannot_be_made_says_why_and_leaves_the_model_free() {
+    let harness = Harness::new();
+    let (document_id, _) = open_scene(&harness);
+    install_selection(&harness, "bright", Some("none"));
+    install_selection(&harness, "unprepared", None);
+    harness.install("lift", 1, "denoise");
+
+    let why = |request: Value| {
+        harness
+            .call("select_subject", request)
+            .expect_err("refused")
+            .to_string()
+    };
+    for (request_id, model, said) in [
+        (10, "absent", "no model with the id absent"),
+        (11, "lift", "Only a selection model"),
+        (12, "unprepared", "add it again"),
+    ] {
+        let mut request = selection_request(document_id, request_id);
+        request["modelId"] = json!(model);
+        let error = why(request);
+        assert!(error.contains(said), "{model}: {error}");
+    }
+
+    // Another document than the open one.
+    why(selection_request(document_id + 1, 13));
+
+    // A black picture has no subject.
+    let mut request = selection_request(document_id, 14);
+    request["operations"] = json!([{ "type": "brightness", "amount": -1.0 }]);
+    let error = why(request);
+    assert!(error.contains("no subject"), "{error}");
+
+    let progress = harness.call("inference_run_progress", json!({})).unwrap();
+    assert_eq!(progress["running"], json!(false));
+    select(&harness, selection_request(document_id, 15));
+}
+
+#[test]
+fn one_model_runs_at_a_time() {
+    let harness = Harness::new();
+    let (document_id, _) = open_scene(&harness);
+    install_selection(&harness, "bright", Some("none"));
+    let running = harness.app.state::<AppState>().model_run.clone();
+    let claim = running.claim().expect("free");
+
+    let error = harness
+        .call("select_subject", selection_request(document_id, 10))
+        .expect_err("a model is running")
+        .to_string();
+    assert!(error.contains("already running"), "{error}");
+
+    drop(claim);
+    select(&harness, selection_request(document_id, 11));
 }

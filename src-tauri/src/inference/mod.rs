@@ -23,6 +23,7 @@ pub mod onnx_fixture;
 pub mod run;
 #[cfg(feature = "inference")]
 pub mod runtime;
+pub mod segment;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -219,13 +220,21 @@ impl ModelRegistry {
                          Manager; PhotoForge never downloads models."
                             .to_string(),
                     )
-                } else if matches!(
-                    capability,
-                    Capability::Segmentation | Capability::Inpainting
-                ) {
+                } else if *capability == Capability::Inpainting {
                     (
                         false,
                         "A model of this kind can be installed, but PhotoForge cannot run it yet."
+                            .to_string(),
+                    )
+                } else if *capability == Capability::Segmentation
+                    && !installed.iter().any(|descriptor| {
+                        descriptor.capability == *capability
+                            && segment::mask_refusal(descriptor).is_none()
+                    })
+                {
+                    (
+                        false,
+                        "No installed selection model can be run. Remove it and add it again."
                             .to_string(),
                     )
                 } else {
@@ -462,6 +471,7 @@ mod tests {
             format: ModelFormat::Onnx,
             color_space: ModelColorSpace::EncodedSrgb,
             normalization: Normalization::UnitRange,
+            preprocessing: None,
             input_channels: 3,
             output_channels: 3,
             scale: if capability == Capability::SuperResolution {
@@ -557,6 +567,20 @@ mod tests {
             .unwrap();
         assert!(!segmentation.available);
         assert_eq!(segmentation.models, vec!["seg".to_string()]);
+
+        // One that says how to prepare the picture, and returns one channel, can.
+        let mut runnable = descriptor("select", Capability::Segmentation);
+        runnable.output_channels = 1;
+        runnable.preprocessing = Some(model::Preprocessing::Plain);
+        registry.import(&source, runnable).expect("import");
+        let segmentation = registry
+            .status()
+            .capabilities
+            .into_iter()
+            .find(|c| c.capability == Capability::Segmentation)
+            .unwrap();
+        assert_eq!(segmentation.available, runtime_compiled());
+        assert_eq!(segmentation.models.len(), 2);
     }
 
     #[test]

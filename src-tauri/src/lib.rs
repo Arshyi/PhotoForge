@@ -73,7 +73,7 @@ use commands::{
     remove_inference_model, remove_plugin, remove_plugin_version, render_diagnostics,
     render_layer_composite, render_layer_thumbnail, render_preview, restore_recovery_snapshot,
     retain_layer_pixels, run_inference_model, run_plugin_command, save_layer_project, scan_plugins,
-    select_planner_provider, select_restoration_engine, selection_from_layer_mask,
+    select_planner_provider, select_restoration_engine, select_subject, selection_from_layer_mask,
     set_plugin_enabled, set_plugin_grants, set_render_backend_mode, set_render_cache_budget,
     start_batch_workflow, test_ollama_connection, test_plugin, transform_selection_mask,
     update_component_configuration, validate_guided_plan, validate_layer_document,
@@ -97,7 +97,8 @@ pub fn register_inference_commands<R: tauri::Runtime>(
         run_inference_model,
         open_inference_result,
         inference_run_progress,
-        cancel_inference_run
+        cancel_inference_run,
+        select_subject
     ])
 }
 
@@ -296,6 +297,7 @@ pub fn run() {
             rasterize_selection,
             transform_selection_mask,
             magic_wand_selection,
+            select_subject,
             color_range_selection,
             compose_selection_masks,
             remap_selection_masks,
