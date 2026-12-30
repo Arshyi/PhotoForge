@@ -1,6 +1,7 @@
 <script lang="ts">
   import MaskThumbnail from './MaskThumbnail.svelte';
   import type { MaskProgressView } from '../selections/progress';
+  import type { InferenceModel } from '../types/editor';
   import type {
     ApplyScope,
     CompositionMode,
@@ -28,6 +29,14 @@
   export let onundo: () => void;
   export let onredo: () => void;
   export let oncancel: () => void;
+  /** Installed models that can select a subject. */
+  export let subjectModels: InferenceModel[] = [];
+  /** Why Select subject cannot be used; empty when it can. */
+  export let subjectBlocked = '';
+  export let onselectsubject: (modelId: string) => void = () => undefined;
+
+  let chosenSubjectModel = '';
+  $: subjectModel = subjectModels.find((model) => model.id === chosenSubjectModel) ?? subjectModels[0];
 
   let operationRadius = 8;
   let minimumIsland = 32;
@@ -111,6 +120,22 @@
       <i class:indeterminate={progress.percent === null} style={progress.percent === null ? undefined : `--mask-progress:${progress.percent}%`}></i>
     </div>
   {/if}
+
+  <div class="subject-row">
+    <button
+      type="button"
+      class="select-subject"
+      title={subjectBlocked || (subjectModel ? `Select the subject with ${subjectModel.name}` : '')}
+      disabled={disabled || busy || subjectBlocked !== '' || !subjectModel}
+      on:click={() => subjectModel && onselectsubject(subjectModel.id)}
+    ><span aria-hidden="true">✦</span> Select subject</button>
+    {#if subjectModels.length > 1}
+      <select aria-label="Selection model" value={subjectModel?.id} disabled={busy} on:change={(event) => (chosenSubjectModel = event.currentTarget.value)}>
+        {#each subjectModels as model (model.id)}<option value={model.id}>{model.name}</option>{/each}
+      </select>
+    {/if}
+  </div>
+  {#if subjectBlocked}<p class="modifier-note">{subjectBlocked}</p>{/if}
 
   <div class="tool-grid" aria-label="Selection tools">
     {#each tools as tool}
@@ -256,6 +281,9 @@
   .selection-summary, .modifier-note, .empty-masks { margin: 0; color: var(--ink-faint); font-size: .66rem; line-height: 1.45; }
   .selection-summary strong { color: var(--accent); }
   .selection-warning { margin: 0; padding: 7px 8px; border-left: 2px solid #e2b96f; color: #e8ca94; background: rgba(226,185,111,.06); font-size: .62rem; line-height: 1.4; }
+  .subject-row { display: flex; gap: 5px; }
+  .select-subject { flex: 1; padding: 8px; }
+  .subject-row select { flex: 0 1 45%; }
   .tool-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
   .tool-grid button { min-width: 0; display: grid; place-items: center; gap: 3px; padding: 8px 3px 6px; }
   .tool-grid button span { font-size: 1rem; }

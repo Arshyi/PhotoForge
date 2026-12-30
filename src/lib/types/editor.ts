@@ -798,6 +798,8 @@ export type ComparisonMode = 'swipe' | 'split' | 'blink' | 'difference';
 /// one "unavailable".
 export interface InferenceModel {
   id: string;
+  /** How the picture is prepared for a selection model; absent for every other kind. */
+  preprocessing?: 'none' | 'imageNet' | null;
   name: string;
   version: string;
   architecture: string;

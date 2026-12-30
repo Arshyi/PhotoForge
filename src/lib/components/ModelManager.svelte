@@ -3,25 +3,50 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { errorMessage, formatBytes } from '../utils/format';
-  import { CAPABILITY_LABELS, importDefaults, importModel, runRefusal, type ModelImportRequest } from '../inference';
+  import {
+    CAPABILITY_LABELS,
+    SELECTION_PRESETS,
+    importDefaults,
+    importModel,
+    importRequest,
+    runRefusal,
+    type ModelImportRequest
+  } from '../inference';
   import type { InferenceModel, InferenceStatus } from '../types/editor';
 
   /** Runs a model on the selected layer. Absent where there is no editor to run it in. */
   export let onrun: ((model: InferenceModel) => void) | undefined = undefined;
   /** Why no model can be run right now, such as no layer being selected; empty when one can. */
   export let runBlocked = '';
+  /** Told whenever the installed models are read or changed here. */
+  export let onstatus: ((status: InferenceStatus) => void) | undefined = undefined;
 
   let status: InferenceStatus | null = null;
   let error = '';
   let busy = false;
   let form: ModelImportRequest | null = null;
+  // Asked only of a selection model.
+  let presetId = SELECTION_PRESETS[0].id;
+  let inputSize = SELECTION_PRESETS[0].inputSize;
+
+  function choosePreset(id: string) {
+    presetId = id;
+    inputSize = preset(id).inputSize;
+  }
+
+  const preset = (id: string) => SELECTION_PRESETS.find((item) => item.id === id) ?? SELECTION_PRESETS[0];
+
+  function show(next: InferenceStatus) {
+    status = next;
+    onstatus?.(next);
+  }
 
   onMount(() => void refresh());
 
   async function refresh() {
     error = '';
     try {
-      status = await invoke<InferenceStatus>('inference_status');
+      show(await invoke<InferenceStatus>('inference_status'));
     } catch (reason) {
       error = errorMessage(reason);
     }
@@ -32,7 +57,7 @@
     busy = true;
     error = '';
     try {
-      status = await invoke<InferenceStatus>('remove_inference_model', { id });
+      show(await invoke<InferenceStatus>('remove_inference_model', { id }));
     } catch (reason) {
       error = errorMessage(reason);
     } finally {
@@ -45,7 +70,9 @@
     error = '';
     try {
       const path = await open({ multiple: false, filters: [{ name: 'ONNX model', extensions: ['onnx'] }] });
-      if (typeof path === 'string') form = importDefaults(path);
+      if (typeof path !== 'string') return;
+      choosePreset(SELECTION_PRESETS[0].id);
+      form = importDefaults(path);
     } catch (reason) {
       error = errorMessage(reason);
     }
@@ -56,8 +83,7 @@
     busy = true;
     error = '';
     try {
-      // Only super resolution may make the picture larger.
-      await importModel({ ...form, scale: form.capability === 'superResolution' ? form.scale : 1 });
+      await importModel(importRequest(form, preset(presetId), inputSize));
       form = null;
       await refresh();
     } catch (reason) {
@@ -110,7 +136,11 @@
             </div>
             <div class="meta-row">
               <span>{formatBytes(model.fileBytes)}</span>
-              <span>Tile {model.tileSize} px, overlap {model.tileOverlap} px</span>
+              <span>
+                {model.capability === 'segmentation'
+                  ? `Input ${model.tileSize} × ${model.tileSize} px`
+                  : `Tile ${model.tileSize} px, overlap ${model.tileOverlap} px`}
+              </span>
               <span>Licence: {model.license || 'not stated'}</span>
               <span>Source: {model.source || 'not stated'}</span>
             </div>
@@ -149,7 +179,7 @@
         <label>
           What it does
           <select bind:value={form.capability}>
-            {#each Object.entries(CAPABILITY_LABELS).filter(([key]) => key !== 'segmentation' && key !== 'inpainting') as [key, label]}
+            {#each Object.entries(CAPABILITY_LABELS).filter(([key]) => key !== 'inpainting') as [key, label]}
               <option value={key}>{label}</option>
             {/each}
           </select>
@@ -157,8 +187,24 @@
         {#if form.capability === 'superResolution'}
           <label>Scale factor <input type="number" bind:value={form.scale} min="1" max="8" required /></label>
         {/if}
-        <label>Tile size (pixels) <input type="number" bind:value={form.tileSize} min="32" max="2048" required /></label>
-        <label>Tile overlap (pixels) <input type="number" bind:value={form.tileOverlap} min="0" max="1023" required /></label>
+        {#if form.capability === 'segmentation'}
+          <label>
+            Model family
+            <select value={presetId} on:change={(event) => choosePreset(event.currentTarget.value)}>
+              {#each SELECTION_PRESETS as item (item.id)}
+                <option value={item.id}>{item.label}</option>
+              {/each}
+            </select>
+          </label>
+          <label>Input size (pixels) <input type="number" bind:value={inputSize} min="32" max="2048" required /></label>
+          <p class="note">
+            The size the model was made for. A larger one does not give a finer selection; it usually
+            gives a worse one.
+          </p>
+        {:else}
+          <label>Tile size (pixels) <input type="number" bind:value={form.tileSize} min="32" max="2048" required /></label>
+          <label>Tile overlap (pixels) <input type="number" bind:value={form.tileOverlap} min="0" max="1023" required /></label>
+        {/if}
         <label>
           Colour the model expects
           <select bind:value={form.colorSpace}>
@@ -166,13 +212,15 @@
             <option value="linearSrgb">Linear light</option>
           </select>
         </label>
-        <label>
-          Value range
-          <select bind:value={form.normalization}>
-            <option value="unitRange">0 to 1 (most models)</option>
-            <option value="signedUnitRange">-1 to 1</option>
-          </select>
-        </label>
+        {#if form.capability !== 'segmentation'}
+          <label>
+            Value range
+            <select bind:value={form.normalization}>
+              <option value="unitRange">0 to 1 (most models)</option>
+              <option value="signedUnitRange">-1 to 1</option>
+            </select>
+          </label>
+        {/if}
         <label>Version <input bind:value={form.version} required maxlength="200" /></label>
         <label>Licence <input bind:value={form.license} maxlength="200" placeholder="not stated" /></label>
         <label>Where it came from <input bind:value={form.source} maxlength="200" placeholder="not stated" /></label>

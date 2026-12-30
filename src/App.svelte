@@ -11,8 +11,8 @@
   import ResourceSettings from './lib/components/ResourceSettings.svelte';
   import ModelManager from './lib/components/ModelManager.svelte';
   import ModelRunDialog from './lib/components/ModelRunDialog.svelte';
-  import { cancelRun, openModelResult, runModel, runProgress } from './lib/inference';
-  import type { InferenceModel } from './lib/types/editor';
+  import { cancelRun, openModelResult, runModel, runProgress, selectionBlocked, selectionModels } from './lib/inference';
+  import type { InferenceModel, InferenceStatus } from './lib/types/editor';
   import GuidedEditPanel from './lib/components/GuidedEditPanel.svelte';
   import LocalAiPrivacy from './lib/components/LocalAiPrivacy.svelte';
   import ProfessionalWorkspace from './lib/components/ProfessionalWorkspace.svelte';
@@ -79,6 +79,7 @@
     importMaskPng,
     inspectSelectionMask,
     magicWandSelection,
+    selectSubject as selectSubjectMask,
     rasterizeSelection,
     remapSelectionMasks,
     refineSelection,
@@ -336,6 +337,8 @@
   let opening = false;
   let exporting = false;
   let settingsOpen = false;
+  /** The installed models, for the tools outside Settings that use one. */
+  let inferenceStatus: InferenceStatus | null = null;
   let settingsPage: 'general' | 'workspace' | 'memory' | 'components' | 'diagnostics' | 'privacy' = 'general';
   let newDocumentOpen = false;
   /**
@@ -525,6 +528,8 @@
   $: selectionPanelHistory = selectionPanelHistoryAvailability(historyEvents, redoEvents);
   $: geometryMutationBusy = geometryTransactionRunning || Boolean(pendingGeometryCommit);
   $: fileMutationBusy = opening || exporting || layerBusy || recoveryBusy || engineInFlight > 0;
+  $: subjectModels = selectionModels(inferenceStatus);
+  $: subjectBlocked = selectionBlocked(inferenceStatus);
   $: modelRunBlocked = !layerDocument
     ? 'Open a picture first.'
     : activeLayerOf(layerDocument)?.content.type !== 'pixel'
@@ -617,6 +622,9 @@
       .catch(() => undefined);
 
     void refreshPlugins();
+    void invoke<InferenceStatus>('inference_status')
+      .then((status) => (inferenceStatus = status))
+      .catch(() => undefined);
 
     const handleKeys = (event: KeyboardEvent) => {
       // A running model owns the keyboard: Escape cancels it, nothing else runs.
@@ -3744,6 +3752,45 @@
     }
   }
 
+  /** Asks an installed selection model for the subject of the picture as it is shown. */
+  async function selectSubject(modelId: string) {
+    if (!metadata) return;
+    // A slider change still settling is on screen already, so it is made before the model looks.
+    if (pendingGesture) await flushGesture();
+    if (!allowWorkspaceMutation()) return;
+    const mutationGuard = createWorkspaceMutationGuard(documentId, operations, selectionState);
+    const ownRevision = layerRevision;
+    const ownRequest = ++maskRequestId;
+    selectionBusy = true;
+    startMaskProgress(ownRequest, 'Select subject');
+    try {
+      const result = await selectSubjectMask({
+        modelId,
+        mode: selectionState.mode,
+        base: selectionState.activeMask,
+        operations: cloneOperations(operations),
+        layerDocument,
+        documentId,
+        requestId: ownRequest
+      });
+      if (ownRequest !== maskRequestId) return;
+      // Layer edits are refused while this runs. The guard covers the selection and the
+      // adjustments, so should a layer change arrive all the same, the answer is dropped.
+      if (layerRevision !== ownRevision) {
+        notify('The layers changed while the model was looking at them, so the selection was not changed.', 'error');
+        return;
+      }
+      acceptMaskResult(result, 'subject', mutationGuard);
+    } catch (error) {
+      if (ownRequest === maskRequestId && !isMaskCancellation(error)) notify(errorMessage(error), 'error');
+    } finally {
+      if (ownRequest === maskRequestId) {
+        selectionBusy = false;
+        finishMaskProgress(ownRequest);
+      }
+    }
+  }
+
   function selectionShape(gesture: SelectionGesture): SelectionShape | null {
     const [start, end] = gesture.points;
     if ((gesture.tool === 'rectangle' || gesture.tool === 'ellipse') && start && end) {
@@ -4922,6 +4969,9 @@
           onundo={undoSelectionOnly}
           onredo={redoSelectionOnly}
           oncancel={cancelCurrentMaskOperation}
+          {subjectModels}
+          {subjectBlocked}
+          onselectsubject={selectSubject}
         />
 
         <GuidedEditPanel
@@ -5408,7 +5458,11 @@
         <ComponentsSettings />
       {:else if settingsPage === 'diagnostics'}
         <DiagnosticsSettings />
-        <ModelManager runBlocked={modelRunBlocked} onrun={runModelOnLayer} />
+        <ModelManager
+          runBlocked={modelRunBlocked}
+          onrun={runModelOnLayer}
+          onstatus={(status) => (inferenceStatus = status)}
+        />
       {:else}
         <LocalAiPrivacy />
       {/if}
