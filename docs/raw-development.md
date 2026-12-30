@@ -280,7 +280,10 @@ cargo test --manifest-path src-tauri/Cargo.toml --test raw_real_files
 ```
 
 The fixtures are Canon EOS 5D Mark III files from
-[raw.pixls.us](https://raw.pixls.us), released under Creative Commons Zero.
+[raw.pixls.us](https://raw.pixls.us), recorded here as Creative Commons Zero
+(photographer, as recorded in the files: Simon Harhues). When that site does not
+answer, the script takes unmodified copies from this repository's
+`raw-test-files` release, checked against the same SHA-256 values.
 The same photograph is published uncompressed and with lossless JPEG, which is
 what makes the strongest available check possible: both must decode to
 bit-identical sensor data, and they do.
