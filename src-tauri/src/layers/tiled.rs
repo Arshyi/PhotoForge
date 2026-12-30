@@ -580,10 +580,18 @@ impl<'a> Plan<'a> {
 /// otherwise pay it once per layer *per tile*, which on a 60 MP document is
 /// hundreds of full-frame conversions. The memo makes tiling no worse than the
 /// renderer it is replacing, and returns the identical buffer either way.
+///
+/// A conversion is made while holding that buffer's own slot, so workers that
+/// ask for it meanwhile wait for the one result. Every worker starts by asking
+/// for the same layers: converting outside a lock made one float copy of a
+/// photograph per worker, all alive at once.
 struct MemoSource<'a> {
     inner: &'a dyn PixelSource,
-    linear: std::sync::Mutex<std::collections::HashMap<String, Arc<FloatImage>>>,
+    linear: std::sync::Mutex<std::collections::HashMap<String, MemoSlot>>,
 }
+
+/// One source's float copy, empty until the first worker to ask has made it.
+type MemoSlot = Arc<std::sync::Mutex<Option<Arc<FloatImage>>>>;
 
 impl<'a> MemoSource<'a> {
     fn new(inner: &'a dyn PixelSource) -> Self {
@@ -608,22 +616,15 @@ impl PixelSource for MemoSource<'_> {
     }
 
     fn resolve_linear(&self, pixel_id: &str) -> Result<Arc<FloatImage>, AppError> {
-        if let Some(cached) = self
-            .linear
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(pixel_id)
-        {
-            return Ok(Arc::clone(cached));
+        // The map is held only long enough to find the slot, so different
+        // sources are still converted side by side.
+        let slot = Arc::clone(lock(&self.linear).entry(pixel_id.to_string()).or_default());
+        let mut converted = lock(&slot);
+        if let Some(image) = converted.as_ref() {
+            return Ok(Arc::clone(image));
         }
-        // Converted outside the lock: two threads racing on the same source
-        // convert it twice and agree on the result, which is cheaper than
-        // making every other thread wait for one conversion.
         let image = self.inner.resolve_linear(pixel_id)?;
-        self.linear
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(pixel_id.to_string(), Arc::clone(&image));
+        *converted = Some(Arc::clone(&image));
         Ok(image)
     }
 
@@ -3017,6 +3018,83 @@ mod tests {
         let (actual, stats) = cached(&document, &store, 64, &cache);
         assert_eq!(stats.cached_tiles, 0, "an adjustment change reused tiles");
         assert_eq!(uncached(&document, &store, 64).pixels(), actual.pixels());
+    }
+
+    /// Counts the conversions a render asks its source for, and holds each one long enough that
+    /// every worker is asking for the same buffer at the same time.
+    struct CountedSource<'a> {
+        inner: &'a dyn PixelSource,
+        conversions: std::sync::atomic::AtomicUsize,
+    }
+
+    impl<'a> CountedSource<'a> {
+        fn new(inner: &'a dyn PixelSource) -> Self {
+            Self {
+                inner,
+                conversions: Default::default(),
+            }
+        }
+
+        fn conversions(&self) -> usize {
+            self.conversions.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl PixelSource for CountedSource<'_> {
+        fn resolve(&self, pixel_id: &str) -> Result<Arc<image::RgbaImage>, AppError> {
+            self.inner.resolve(pixel_id)
+        }
+
+        fn resolve_linear(&self, pixel_id: &str) -> Result<Arc<FloatImage>, AppError> {
+            self.conversions
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            self.inner.resolve_linear(pixel_id)
+        }
+    }
+
+    /// Every worker starts by asking for the same layers. Converting an 8-bit picture once per
+    /// worker held eight float copies of a photograph at once.
+    #[test]
+    fn workers_that_start_together_share_one_conversion_of_a_picture() {
+        let mut store = LayerPixelStore::default();
+        store.reset(W, H).expect("canvas");
+        store
+            .register_with_id(
+                "a",
+                image::RgbaImage::from_pixel(W, H, image::Rgba([9, 90, 190, 255])),
+            )
+            .expect("register");
+        // Two layers over one buffer are still one conversion.
+        let document = document(vec![pixel_layer("base", "a"), pixel_layer("again", "a")]);
+        let resolved = store
+            .resolve(&document.referenced_pixel_ids(), false)
+            .unwrap();
+
+        let counted = CountedSource::new(&resolved);
+        let (_, stats) = render_document_tiled_with_threads(
+            &document,
+            &counted,
+            RenderOptions::default(),
+            64,
+            4,
+        )
+        .unwrap();
+        assert_eq!(stats.workers, 4, "the render did not run four workers");
+        assert_eq!(counted.conversions(), 1, "whole-frame render");
+
+        let counted = CountedSource::new(&resolved);
+        let stats = render_document_streaming(
+            &document,
+            &counted,
+            RenderOptions::default(),
+            64,
+            4,
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(stats.workers, 4, "the render did not run four workers");
+        assert_eq!(counted.conversions(), 1, "streamed render");
     }
 
     /// A cache too small to hold a frame must still render it correctly; it
