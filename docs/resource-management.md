@@ -100,6 +100,9 @@ allocated**:
 * `ResourceEstimate::render` — a layer document at a scale, counting the layer tree's
   depth, adjustment frames and masks.
 
+The tiled compositor, which draws linear float documents, is not priced this way: see
+[what an 8-bit source costs](tiled-rendering.md#what-an-8-bit-source-costs).
+
 An estimate over the budget is refused with the numbers (`required`, `limit`), not a
 generic error. For the decoders that read oversized sources the estimates are checked
 against measured allocations by `tests/estimate_accuracy.rs`, which fails if a decoder
