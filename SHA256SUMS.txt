@@ -1,6 +1,6 @@
-# PhotoForge 0.16.0 - SHA-256 of the final download bytes
+# PhotoForge 0.16.1 - SHA-256 of the final download bytes
 # Unsigned: no production Authenticode identity is available and no certificate was generated.
 # Get-AuthenticodeSignature reports NotSigned for both installers and the executable in the ZIP.
-62659dcac57dce471098712bdb41dc2c0e20c554f9992941e9304b1b24deacdc *PhotoForge_0.16.0_x64-setup.exe
-c0390121a4e6da77ced93eba8046da2ceec2066fed47febc91f6bf5a8302c1c9 *PhotoForge_0.16.0_x64_en-US.msi
-53d519d9ed6905cc25cbcd59d27e100e0aa44979977b918f7710872de940a5b8 *PhotoForge_0.16.0_x64-portable.zip
+5e86e10d811daff5835a5624a1a47ea5fc39e8f112aafc70ee21260ec8eea2a0 *PhotoForge_0.16.1_x64-setup.exe
+aaab7de7acccbaffc50c1c66e470fc428e7aa24f94f53729867f570e3031f69c *PhotoForge_0.16.1_x64_en-US.msi
+e6ba4c7f0e65b2005994839a213a197a6a8a699ee368961affe01f574ca4fb82 *PhotoForge_0.16.1_x64-portable.zip

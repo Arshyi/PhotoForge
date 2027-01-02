@@ -4,8 +4,8 @@ The second part of 0.16: a segmentation model the user adds now makes a selectio
 what it cannot do are in [local-inference.md](local-inference.md#select-subject).
 
 Status: **implemented and verified as listed; merged into `main` on 2026-12-30
-([#24](https://github.com/Arshyi/PhotoForge/pull/24)) and not yet released.** No model is in the
-repository.
+([#24](https://github.com/Arshyi/PhotoForge/pull/24)) and released in 0.16.1
+([what was checked](release-0-16-1.md)).** No model is in the repository.
 
 ## What changed
 

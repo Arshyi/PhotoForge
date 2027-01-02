@@ -10,10 +10,9 @@ promise: nothing here is claimed until a results page says it was run.
 
 ### Where it is
 
-**0.16.0 is the current pre-release** ([what was checked](release-0-16-0.md)). It runs a local
-ONNX model you add, and fixes two ways unsaved work could be stuck or lost. In it, segmentation
-and inpainting models can be installed but not run; selecting a subject with a segmentation model
-is written and not yet released.
+**0.16.1 is the current pre-release** ([what was checked](release-0-16-1.md)). It runs a local
+ONNX model you add, selects a subject with a segmentation model you add, and takes far less memory
+than 0.16.0 for the mask tools on a large photo. Inpainting models can be installed but not run.
 [The 0.15.2 ledger](release-0-15-2.md) separates the passing code/build checks, completed
 machine-MSI lifecycle, partial native acceptance and still-pending work. Older phase pages
 below are historical records; their open findings must be rechecked against current code.
@@ -38,7 +37,7 @@ below are historical records; their open findings must be rechecked against curr
    upscaler has been run through it ([results](local-inference.md#a-published-model-tried)).
    Version 0.16.0 carries this first part. Selecting a subject with a segmentation model
   ([Select subject](local-inference.md#select-subject), [results](select-subject-results.md)) is
-  written and not yet released; inpainting comes after.
+  in 0.16.1; inpainting comes after.
 
 ### The sequence
 
